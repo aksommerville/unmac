@@ -185,8 +185,45 @@ int cpt_unpack_file(struct sr_encoder *data,struct sr_encoder *res,struct cpt_re
  */
  
 int cpt_finfo_from_file(void *dst,int dsta,struct cpt_reader *reader,struct cpt_file *file) {
-  //TODO cpt finfo
-  return 0;
+  if (!dst||(dsta<128)) return 128;
+  uint8_t *DST=dst;
+  
+  DST[0]=0; // Version, always zero.
+  
+  if (file->namec>=63) DST[1]=63;
+  else DST[1]=file->namec;
+  memcpy(DST+2,file->name,DST[1]);
+  memset(DST+2+DST[1],0,63-DST[1]);
+  
+  memcpy(DST+65,file->type,4);
+  memcpy(DST+69,file->creator,4);
+  
+  DST[73]=file->flags;//TODO Can we confirm that these are the same thing? It's 8 bits out and 16 in.
+  
+  memset(DST+74,0,7); // Reserved, Vertical, Horizontal, Folder ID: All zero.
+  DST[81]=0; // 0x01=protected
+  DST[82]=0; // Reserved, zero.
+  
+  DST[83]=file->dcu>>24;
+  DST[84]=file->dcu>>16;
+  DST[85]=file->dcu>>8;
+  DST[86]=file->dcu;
+  DST[87]=file->rcu>>24;
+  DST[88]=file->rcu>>16;
+  DST[89]=file->rcu>>8;
+  DST[90]=file->rcu;
+  DST[91]=file->ctime>>24;
+  DST[92]=file->ctime>>16;
+  DST[93]=file->ctime>>8;
+  DST[94]=file->ctime;
+  DST[95]=file->mtime>>24;
+  DST[96]=file->mtime>>16;
+  DST[97]=file->mtime>>8;
+  DST[98]=file->mtime;
+  
+  memset(DST+99,0,29); // Reserved and Platform: Zero.
+
+  return 128;
 }
 
 /* Decode plain RLE.
