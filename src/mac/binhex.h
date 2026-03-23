@@ -8,13 +8,21 @@
 
 struct sr_encoder;
 
+#define BINHEX_NAME_LIMIT 255
+
 struct binhex_finfo {
-  const char *name; // On decode, points into the original serial.
+  char name[BINHEX_NAME_LIMIT];
   int namec;
   char type[4];
   char creator[4];
   uint16_t flags;
 };
+
+/* Convert between our exploded finfo and the uniform 128-byte MacBinary finfo.
+ * The MacBinary one is favored; we use it in our generic model files.
+ */
+int binhex_finfo_from_macbinary(struct binhex_finfo *finfo,const void *src,int srcc);
+int binhex_finfo_to_macbinary(void *dst,int dsta,const struct binhex_finfo *finfo);
 
 /* (finfo) comes straight off the header. We validate its shape but not content.
  * So you'll want to check that (name,type,creator) are ASCII before using.

@@ -16,6 +16,11 @@ EXE:=out/unmac
 all:$(EXE)
 $(EXE):$(OFILES);$(PRECMD) $(LD) -o$@ $^ $(LDPOST)
 
-clean:;rm -rf mid out Bandit
+clean:;rm -rf mid out tmp
 
-test:$(EXE);rm -rf Bandit ; $(EXE) -oBandit test-data/Bandit.cpt.hqx
+#test:$(EXE);rm -rf tmp* ; $(EXE) -otmp test-data/Bandit.cpt.hqx
+#test:$(EXE);rm -rf tmp* ; $(EXE) -otmp "test-data/Release 12_25_05.hqx"
+#test:$(EXE);rm -rf tmp* ; $(EXE) -otmp "test-data/multi.cpt.hqx"
+#test:$(EXE);rm -rf tmp* ; $(EXE) -otmp "test-data/tetris.sit.hqx"
+test:$(EXE);rm -rf tmp* ; $(EXE) -otmp test-data/zen.cpt.hqx
+#test:$(EXE);$(EXE)

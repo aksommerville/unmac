@@ -25,8 +25,13 @@ Archives (including disk images) must unpack into a directory, which must not ex
 
 ## TODO
 
+- [x] compactpro decode
+- - [x] Multiple blocks.
+- - [x] Failing lots of self-references. I suspect we're supposed to do the RLE on the fly.
+- - [ ] finfo
+
 - [ ] binhex encode
-- [ ] compactpro decode
+- [x] compactpro decode
 - [ ] compactpro encode
 - [ ] stuffit decode
 - [ ] stuffit encode
@@ -39,3 +44,5 @@ Archives (including disk images) must unpack into a directory, which must not ex
 - [ ] Converting PICT? Maybe only if they're composed only of CopyBits commands.
 - [ ] The other image types should be a snap: ICON, cicn...
 - [ ] Would be really cool to extract assets from HyperCard stacks. That might be too much.
+
+...2026-03-21T12:36: Might have to give up here. I've got as far as the CompactPro LZH decompression, and no clue how to work it.

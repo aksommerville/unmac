@@ -11,6 +11,9 @@
  *
  * Directories are presumed to contain regular files, but they may follow that Mac convention too.
  * Directories in memory contain the content of every file under them. They can be massively expensive.
+ *
+ * Finfo is exactly 128 bytes, following the MacBinary format.
+ * Every MacBinary file starts with a verbatim finfo, the way we use them.
  */
  
 #ifndef FILE_H
@@ -27,6 +30,7 @@ struct file {
   struct file **childv; // Directory only.
   int childc,childa;
   struct file *parent; // WEAK, OPTIONAL, must be a directory.
+  int scratch1; // Processors can use for whatever.
 };
 
 void file_cleanup(struct file *file);

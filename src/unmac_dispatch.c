@@ -56,11 +56,13 @@ int binhex_decode_file(struct file **dst,struct file *src) {
     data.v=0; data.c=0;
     if ((err=file_handoff_res(*dst,res.v,res.c))>=0) {
       res.v=0; res.c=0;
-      /*TODO general finfo
-      if ((err=file_handoff_finfo(*dst,finfo.v,finfo.c))>=0) {
-        finfo.v=0; finfo.c=0;
+      char finfoserial[128];
+      int finfoserialc=binhex_finfo_to_macbinary(finfoserial,sizeof(finfoserial),&finfo);
+      if ((finfoserialc<0)||(finfoserialc>sizeof(finfoserial))) {
+        err=-1;
+      } else {
+        err=file_set_finfo(*dst,finfoserial,finfoserialc);
       }
-      /**/
     }
   }
   sr_encoder_cleanup(&data);
@@ -91,9 +93,85 @@ int macbinary_encode_file(struct file **dst,struct file *src) {
 /* CompactPro.
  */
  
+static void compactpro_decrement_scratch1(struct file *file) {
+  for (;file;file=file->parent) {
+    file->scratch1--;
+  }
+}
+ 
 int compactpro_decode_file(struct file **dst,struct file *src) {
-  fprintf(stderr,"TODO %s\n",__func__);//TODO
-  return 0;
+  if (file_assert_mac_or_regular(src)<0) return -2;
+  struct cpt_reader reader={0};
+  if (cpt_reader_init(&reader,src->data,src->datac)<0) {
+    if (reader.msgc) {
+      fprintf(stderr,"%.*s: %.*s\n",src->pathc,src->path,reader.msgc,reader.msg);
+    } else {
+      fprintf(stderr,"%.*s: Failed to initialize CompactPro decoder.\n",src->pathc,src->path);
+    }
+    return -2;
+  }
+
+  if (!(*dst=file_new_empty(src->path,src->pathc,'d'))) return -1;
+  struct file *dir=*dst;
+  dir->scratch1=reader.filec;
+
+  struct cpt_file file;
+  int err;
+  while ((err=cpt_reader_next(&file,&reader))>0) {
+    compactpro_decrement_scratch1(dir);
+    if ((dir->scratch1<0)&&dir->parent) dir=dir->parent;
+    switch (file.ftype) {
+    
+      case 'f': {
+          /**fprintf(stderr,
+            "file '%.*s' vol=%d off=%d t='%.4s' c='%.4s' ct=%d mt=%d flag=0x%04x crc=0x%08x cptflag=0x%04x lens=%d,%d,%d,%d\n",
+            file.namec,file.name,file.volume_number,file.offset,file.type,file.creator,
+            file.ctime,file.mtime,file.flags,file.crc,file.cptflags,file.rcu,file.dcu,file.rcc,file.dcc
+          );/**/
+          struct sr_encoder data={0},res={0};
+          if (cpt_unpack_file(&data,&res,&reader,&file)<0) {
+            if (reader.msgc) fprintf(stderr,"%.*s: %.*s\n",src->pathc,src->path,reader.msgc,reader.msg);
+            else fprintf(stderr,"%.*s: Unspecified error unpacking CompactPro archive member '%.*s'.\n",src->pathc,src->path,file.namec,file.name);
+            sr_encoder_cleanup(&data);
+            sr_encoder_cleanup(&res);
+            return -2;
+          }
+          struct file *dstf=file_spawn_empty(dir,file.name,file.namec,'m');
+          if (!dstf) return -1;
+          if ((err=file_handoff_data(dstf,data.v,data.c))>=0) {
+            data.v=0; data.c=0;
+            if ((err=file_handoff_res(dstf,res.v,res.c))>=0) {
+              res.v=0; res.c=0;
+              char finfo[128];
+              int finfoc=cpt_finfo_from_file(finfo,sizeof(finfo),&reader,&file);
+              if ((finfoc>0)&&(finfoc<=sizeof(finfo))) {
+                err=file_set_finfo(dstf,finfo,finfoc);
+              }
+            }
+          }
+          sr_encoder_cleanup(&data);
+          sr_encoder_cleanup(&res);
+          if (err<0) return err;
+        } break;
+        
+      case 'd': {
+          struct file *ndir=file_spawn_empty(dir,file.name,file.namec,'d');
+          if (!ndir) return -1;
+          ndir->scratch1=file.size;
+          dir=ndir;
+        } break;
+      default: return -1;
+    }
+  }
+  if (err<0) {
+    if (reader.msgc) {
+      fprintf(stderr,"%.*s: %.*s\n",src->pathc,src->path,reader.msgc,reader.msg);
+    } else {
+      fprintf(stderr,"%.*s: Failed to initialize CompactPro decoder.\n",src->pathc,src->path);
+    }
+    return -2;
+  }
+  return 1;
 }
 
 int compactpro_encode_file(struct file **dst,struct file *src) {

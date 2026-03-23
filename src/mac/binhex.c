@@ -4,6 +4,57 @@
 #include <stdint.h>
 #include <string.h>
 
+/* Convert finfo.
+ */
+ 
+int binhex_finfo_from_macbinary(struct binhex_finfo *finfo,const void *src,int srcc) {
+  if (!finfo) return -1;
+  if (!src) srcc=0;
+  memset(finfo,0,sizeof(struct binhex_finfo));
+  const uint8_t *SRC=src;
+  int srcp=0;
+  srcp++; // MacBinary version, don't record.
+  if (srcp<srcc) { // Name.
+    int namelen=SRC[srcp++];
+    if (namelen>63) return -1;
+    if (namelen>BINHEX_NAME_LIMIT) return -1;
+    if (srcp>srcc-namelen) return -1;
+    memcpy(finfo->name,SRC+srcp,namelen);
+    finfo->namec=namelen;
+    if (namelen<BINHEX_NAME_LIMIT) finfo->name[namelen]=0;
+    srcp+=63;
+  }
+  if (srcp>srcc-4) return 0;
+  memcpy(finfo->type,SRC+srcp,4);
+  srcp+=4;
+  if (srcp>srcc-4) return 0;
+  memcpy(finfo->creator,SRC+srcp,4);
+  srcp+=4;
+  if (srcp>=srcc) return 0;
+  finfo->flags=SRC[srcp++];
+  return 0;
+}
+  
+int binhex_finfo_to_macbinary(void *dst,int dsta,const struct binhex_finfo *finfo) {
+  if (!dst||(dsta<128)||!finfo) return -1;
+  uint8_t *DST=dst;
+  int dstc=0;
+  DST[dstc++]=0; // version
+  if (finfo->namec>63) return -1;
+  DST[dstc++]=finfo->namec;
+  memcpy(DST+dstc,finfo->name,finfo->namec);
+  dstc+=finfo->namec;
+  memset(DST+dstc,0,63-finfo->namec);
+  dstc=65;
+  memcpy(DST+dstc,finfo->type,4);
+  dstc+=4;
+  memcpy(DST+dstc,finfo->creator,4);
+  dstc+=4;
+  DST[dstc++]=finfo->flags;
+  memset(DST+dstc,0,128-dstc);
+  return 128;
+}
+
 /* Alphabet.
  */
 
@@ -127,7 +178,6 @@ int binhex_decode_base64ish(struct sr_encoder *dst,const void *src,int srcc,cons
  */
  
 int binhex_decode_rle(struct sr_encoder *dst,const void *src,int srcc,const char *refname) {
-  int rle_used=0;
   const uint8_t *SRC=src;
   uint8_t subject=0x00;
   int srcp=0;
@@ -148,13 +198,7 @@ int binhex_decode_rle(struct sr_encoder *dst,const void *src,int srcc,const char
     }
     uint8_t repc=SRC[srcp++];
     if (repc) {
-      // Lewis's docs show this count as the total, including the introducer.
-      // I'm going to guess that that was an error on his part, because it's retarded for 0x01 to mean "noop".
-      if (!rle_used) {//TODO Find a file that hits this and confirm we're doing it right. Bandit.cpt.hqx does not hit it.
-        rle_used=1;
-        fprintf(stderr,"%s: BinHex RLE in play. This code has not been tested against real files. Please validate and update %s:%d\n",refname,__FILE__,__LINE__);
-      }
-      int i=repc; while (i-->0) {
+      int i=repc-1; while (i-->0) {
         if (sr_encode_u8(dst,subject)<0) return -1;
       }
     } else { // Zero length means a literal 0x90, which also becomes the new subject.
@@ -193,8 +237,9 @@ int binhex_split_parts(
   int namec=SRC[srcp++];
   REQUIRE(namec)
   if (finfo) {
-    finfo->name=(char*)(SRC+srcp);
+    memcpy(finfo->name,SRC+srcp,namec);
     finfo->namec=namec;
+    if (namec<BINHEX_NAME_LIMIT) finfo->name[namec]=0;
   }
   srcp+=namec;
   REQUIRE(1)
