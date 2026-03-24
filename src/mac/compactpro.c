@@ -1,4 +1,5 @@
 #include "compactpro.h"
+#include "crc.h"
 #include "util/serial.h"
 #include <string.h>
 #include <stdio.h>
@@ -198,7 +199,7 @@ int cpt_finfo_from_file(void *dst,int dsta,struct cpt_reader *reader,struct cpt_
   memcpy(DST+65,file->type,4);
   memcpy(DST+69,file->creator,4);
   
-  DST[73]=file->flags;//TODO Can we confirm that these are the same thing? It's 8 bits out and 16 in.
+  DST[73]=file->flags>>8; // LSB in [101].
   
   memset(DST+74,0,7); // Reserved, Vertical, Horizontal, Folder ID: All zero.
   DST[81]=0; // 0x01=protected
@@ -220,8 +221,20 @@ int cpt_finfo_from_file(void *dst,int dsta,struct cpt_reader *reader,struct cpt_
   DST[96]=file->mtime>>16;
   DST[97]=file->mtime>>8;
   DST[98]=file->mtime;
+  DST[99]=DST[100]=0; // Comment Length. We don't use it, so zero.
+  DST[101]=file->flags; // MSB in [73].
   
-  memset(DST+99,0,29); // Reserved and Platform: Zero.
+  memcpy(DST+102,"mBIN",4); // Signature, but only pertinent to v3.
+  DST[106]=0; // Script of file name.
+  DST[107]=0; // Extended Finder flags.
+  memset(DST+108,0,14); // Some extension things we don't use.
+  DST[122]=130; // MacBinary version (130=v3)
+  DST[123]=129; // Minimum version (129=v2). Since this field didn't exist in v1, v1 doesn't get named.
+  
+  int crc=crc_macb(dst,124,0);
+  DST[124]=crc>>8;
+  DST[125]=crc;
+  DST[126]=DST[127]=0;
 
   return 128;
 }

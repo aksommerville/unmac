@@ -35,8 +35,8 @@ Archives (including disk images) must unpack into a directory, which must not ex
 - [ ] compactpro encode
 - [ ] stuffit decode
 - [ ] stuffit encode
-- [ ] macbinary decode
-- [ ] macbinary encode
+- [x] macbinary decode
+- [x] macbinary encode
 - [ ] hfs decode
 - [ ] hfs encode
 

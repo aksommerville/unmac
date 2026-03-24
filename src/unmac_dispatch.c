@@ -81,13 +81,64 @@ int binhex_encode_file(struct file **dst,struct file *src) {
  */
  
 int macbinary_decode_file(struct file **dst,struct file *src) {
-  fprintf(stderr,"TODO %s\n",__func__);//TODO
-  return 0;
+  if (file_assert_mac_or_regular(src)<0) return -2;
+  
+  struct sr_encoder finfo={0},data={0},res={0};
+  if (macbinary_decode(&finfo,&data,&res,src->data,src->datac)<0) {
+    fprintf(stderr,"%.*s: Failed to decode MacBinary.\n",src->pathc,src->path);
+    sr_encoder_cleanup(&finfo);
+    sr_encoder_cleanup(&data);
+    sr_encoder_cleanup(&res);
+    return -2;
+  }
+  
+  // Take name from (finfo). Or default to (src)'s.
+  const char *name=src->path;
+  int namec=src->pathc;
+  if (finfo.c==128) {
+    const uint8_t *fv=finfo.v;
+    if ((fv[1]>=1)&&(fv[1]<=31)) {
+      name=(char*)(fv+2);
+      namec=fv[1];
+    }
+  }
+  
+  if (!(*dst=file_new_empty(name,namec,'m'))) {
+    sr_encoder_cleanup(&finfo);
+    sr_encoder_cleanup(&data);
+    sr_encoder_cleanup(&res);
+    return -1;
+  }
+  // Yoink all three encoders.
+  (*dst)->data=data.v;
+  (*dst)->datac=data.c;
+  (*dst)->res=res.v;
+  (*dst)->resc=res.c;
+  (*dst)->finfo=finfo.v;
+  (*dst)->finfoc=finfo.c;
+  
+  return 1;
 }
 
 int macbinary_encode_file(struct file **dst,struct file *src) {
-  fprintf(stderr,"TODO %s\n",__func__);//TODO
-  return 0;
+  // (src) can be a regular file, tho that's a little weird. It's usually 'm'.
+  if (file_assert_mac_or_regular(src)<0) return -2;
+  
+  struct sr_encoder tmp={0};
+  if (macbinary_encode(&tmp,src->finfo,src->finfoc,src->data,src->datac,src->res,src->resc)<0) {
+    sr_encoder_cleanup(&tmp);
+    fprintf(stderr,"%.*s: Failed to encode MacBinary.\n",src->pathc,src->path);
+    return -2;
+  }
+  
+  if (!(*dst=file_new_empty(src->path,src->pathc,'f'))) {
+    sr_encoder_cleanup(&tmp);
+    return -1;
+  }
+  (*dst)->data=tmp.v;
+  (*dst)->datac=tmp.c;
+
+  return 1;
 }
 
 /* CompactPro.
