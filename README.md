@@ -25,6 +25,8 @@ Archives (including disk images) must unpack into a directory, which must not ex
 
 ## TODO
 
+If StuffIt starts looking too painful, there is `unar`, which seems to work for them.
+
 - [x] compactpro decode
 - - [x] Multiple blocks.
 - - [x] Failing lots of self-references. I suspect we're supposed to do the RLE on the fly.
@@ -45,4 +47,9 @@ Archives (including disk images) must unpack into a directory, which must not ex
 - [ ] Converting PICT? Maybe only if they're composed only of CopyBits commands.
 - [ ] The other image types should be a snap: ICON, cicn...
 - [ ] Would be really cool to extract assets from HyperCard stacks. That might be too much.
+- [ ] Read-only mode, omit '-o' and have it describe the input (by content, not path). eg "This is a BinHex file, it should be named '.hqx'" or "This is a StuffIt file, and here's its TOC:"
 
+- [x] 20060613-games: All StuffIt, and lots of promising archives. ...ha ha wow, a bunch I didn't even remember
+- [x] ANDYGAMES05/Release12_25_05.sit.hqx
+- [x] ANDYGAMES05/tetris.sit.hqx
+- [x] giant-backup/archive/20071103: books11 ie2 dice minesweeper, and others duplicated elsewhere ...actually we already had Minesweeper and I don't care about the others.
