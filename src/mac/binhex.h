@@ -16,6 +16,7 @@ struct binhex_finfo {
   char type[4];
   char creator[4];
   uint16_t flags;
+  int datac,resc;
 };
 
 /* Convert between our exploded finfo and the uniform 128-byte MacBinary finfo.

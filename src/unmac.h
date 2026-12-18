@@ -4,6 +4,12 @@
 #include "util/fs.h"
 #include "util/serial.h"
 #include "util/file.h"
+#include "mac/binhex.h"
+#include "mac/macbinary.h"
+#include "mac/stuffit.h"
+#include "mac/compactpro.h"
+#include "mac/hfs.h"
+#include "mac/res.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
@@ -57,6 +63,13 @@ int unmac_guess_format(struct file *file);
 #define FORMAT_COMPACTPRO   7
 #define FORMAT_STUFFIT      8
 #define FORMAT_HFS          9
+
+/* 0 (FORMAT_EMPTY) for unknown ostype or path.
+ * From content, we only call it EMPTY if it really is; BINARY is the usual fallback.
+ */
+int unmac_format_from_ostype(const char *ostype/*4*/);
+int unmac_format_from_path(const char *path,int pathc);
+int unmac_format_from_content(const void *src,int srcc);
 
 #if 0 /*XXX */
 /* Uniform conveniences for all conversions.

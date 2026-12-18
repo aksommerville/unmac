@@ -38,19 +38,139 @@ int unmac_guess_format(struct file *file) {
   if (!file) return FORMAT_EMPTY;
   if (file->mode=='d') return FORMAT_DIRECTORY;
   
+  /* Mac files might have the 4-character type from finfo.
+   * If so, that's exactly what we want.
+   */
   if (file->mode=='m') {
-    //TODO If (finfo) exists, read the type out of that, maybe we recognize it.
+    if (file->finfoc>0) {
+      struct macbinary_finfo finfo={0};
+      if (macbinary_finfo_decode(&finfo,file->finfo,file->finfoc)>=0) {
+        int fmt=unmac_format_from_ostype(finfo.type);
+        if (fmt!=FORMAT_EMPTY) return fmt;
+      }
+    }
     if (file->resc) return FORMAT_RESOURCES;
   }
   
-  //TODO If there are formats knowable by suffix or OSType, which can be empty, check for those first.
+  /* Trust suffixes before examining content.
+   * Then if there's no data, call it EMPTY.
+   */
+  int fmt=unmac_format_from_path(file->path,file->pathc);
+  if (fmt!=FORMAT_EMPTY) return fmt;
   if (!file->datac) return FORMAT_EMPTY;
   
-  //TODO MacBinary 2+ has a fairly distinctive signature.
-  //TODO Other less reliable signatures.
-  //TODO Distinguish text from binary.
+  /* Finally, look for signatures.
+   */
+  return unmac_format_from_content(file->data,file->datac);
+}
+
+/* Format for known Mac file types.
+ */
+ 
+int unmac_format_from_ostype(const char *ostype) {
+  if (!memcmp(ostype,"rsrc",4)) return FORMAT_RESOURCES;
+  if (!memcmp(ostype,"TEXT",4)) return FORMAT_TEXT;
+  // "APPL" could arguably be called RESOURCES; that's true for 68k apps. PPC apps put code in the data fork and not sure if the type changed.
+  //TODO MacBinary, BinHex, StuffIt, and CompactPro probably have distinct ostypes?
+  return FORMAT_EMPTY;
+}
+
+/* Format for known path suffixes.
+ */
+
+int unmac_format_from_path(const char *path,int pathc) {
+  if (!path) return FORMAT_EMPTY;
+  if (pathc<0) { pathc=0; while (path[pathc]) pathc++; }
+  const char *presfx=0;
+  int sfxc=0,pathp=0;
+  for (;pathp<pathc;pathp++) {
+    if (path[pathp]=='/') {
+      presfx=0;
+      sfxc=0;
+    } else if (path[pathp]=='.') {
+      presfx=path+pathp+1;
+      sfxc=0;
+    } else if (presfx) {
+      sfxc++;
+    }
+  }
+  if (sfxc<1) return FORMAT_EMPTY;
+  char sfx[16];
+  if (sfxc>sizeof(sfx)) return FORMAT_EMPTY;
+  int i=sfxc;
+  while (i-->0) {
+    if ((presfx[i]>='A')&&(presfx[i]<='Z')) sfx[i]=presfx[i]+0x20;
+    else sfx[i]=presfx[i];
+  }
+  switch (sfxc) {
+    case 1: switch (sfx[0]) {
+      } break;
+    case 2: {
+      } break;
+    case 3: {
+        if (!memcmp(sfx,"bin",3)) return FORMAT_MACBINARY;
+        if (!memcmp(sfx,"hqx",3)) return FORMAT_BINHEX;
+        if (!memcmp(sfx,"sit",3)) return FORMAT_STUFFIT;
+        if (!memcmp(sfx,"cpt",3)) return FORMAT_COMPACTPRO;
+        if (!memcmp(sfx,"res",3)) return FORMAT_RESOURCES;
+        if (!memcmp(sfx,"txt",3)) return FORMAT_TEXT;
+      } break;
+    case 4: {
+        if (!memcmp(sfx,"rsrc",4)) return FORMAT_RESOURCES;
+      } break;
+  }
+  return FORMAT_EMPTY;
+}
+
+/* Format from content.
+ */
+ 
+int unmac_format_from_content(const void *src,int srcc) {
+  if (!src) return FORMAT_EMPTY;
+  if (srcc<1) return FORMAT_EMPTY;
+  const uint8_t *SRC=src;
   
-  return FORMAT_BINARY;
+  /* Start by checking unambiguous signatures.
+   */
+  if ((srcc>=0x6a)&&!memcmp(SRC+0x66,"mBIN",4)) return FORMAT_MACBINARY;
+  
+  /* CompactPro always starts with 0x01, but that's not enough of a signature for my taste.
+   */
+  //TODO StuffIt and HFS. And other things?
+  
+  /* BinHex 4 has not so much a signature as a goofy convention for the first line.
+   * I'm told this is pretty safe to assume.
+   */
+  if ((srcc>=45)&&!memcmp(src,"(This file must be converted with BinHex 4.0)",45)) return FORMAT_BINHEX;
+  
+  /* Fuzzy test for MacBinary 1 and 2, which lack a clear signature.
+   * First byte ("version") must be zero, second byte is name length, and confirm zero/nonzero for all 63 name bytes.
+   * MacBinary doesn't explicitly require the extra name bytes to be zero, but I think that's a safe assumption.
+   */
+  if ((srcc>=65)&&!SRC[0]) {
+    int namelen=SRC[1];
+    if ((namelen>0)&&(namelen<=31)) { // MacOS file names are limited to 31 bytes, despite there being 63 bytes available here.
+      const uint8_t *name=SRC+2;
+      int i=namelen,ok=1;
+      for (;i-->0;name++) if (!*name) { ok=0; break; }
+      if (ok) {
+        for (i=63-namelen;i-->0;name++) if (*name) { ok=0; break; }
+        if (ok) return FORMAT_MACBINARY;
+      }
+    }
+  }
+  
+  /* Check up to 256 bytes.
+   * Any low bytes except HT,LF,CR, call it BINARY.
+   * Otherwise TEXT.
+   */
+  int ckc=256;
+  if (ckc>srcc) ckc=srcc;
+  for (;ckc-->0;SRC++) if (*SRC<0x20) {
+    if ((*SRC==0x09)||(*SRC==0x0a)||(*SRC==0x0d)) continue;
+    return FORMAT_BINARY;
+  }
+  return FORMAT_TEXT;
 }
 
 #if 0 /*XXX dispatchers, from first attempt */
