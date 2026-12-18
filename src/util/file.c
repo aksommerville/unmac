@@ -1,5 +1,6 @@
 #include "file.h"
 #include "fs.h"
+#include "unmac.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -330,15 +331,21 @@ int file_write_to_disk(struct file *file) {
     case 'm': {
         char subpath[1024];
         if (pathc>sizeof(subpath)-7) return -1;
-        unlink(path);
-        if (file->datac&&(file_write(path,file->data,file->datac)<0)) return -1;
+        if (g.forks_data) {
+          unlink(path);
+          if (file->datac&&(file_write(path,file->data,file->datac)<0)) return -1;
+        }
         memcpy(subpath,path,pathc);
-        memcpy(subpath+pathc,".rsrc",6);
-        unlink(subpath);
-        if (file->resc&&(file_write(subpath,file->res,file->resc)<0)) return -1;
-        memcpy(subpath+pathc,".finfo",7);
-        unlink(subpath);
-        if (file->finfoc&&(file_write(subpath,file->finfo,file->finfoc)<0)) return -1;
+        if (g.forks_res) {
+          memcpy(subpath+pathc,".rsrc",6);
+          unlink(subpath);
+          if (file->resc&&(file_write(subpath,file->res,file->resc)<0)) return -1;
+        }
+        if (g.forks_finfo) {
+          memcpy(subpath+pathc,".finfo",7);
+          unlink(subpath);
+          if (file->finfoc&&(file_write(subpath,file->finfo,file->finfoc)<0)) return -1;
+        }
       } return 0;
   }
   return -1;

@@ -31,6 +31,30 @@ int unmac_normalize_suffix(char *dst,int dsta,const char *path,int pathc) {
   return srcc;
 }
 
+/* Guess format of file object.
+ */
+ 
+int unmac_guess_format(struct file *file) {
+  if (!file) return FORMAT_EMPTY;
+  if (file->mode=='d') return FORMAT_DIRECTORY;
+  
+  if (file->mode=='m') {
+    //TODO If (finfo) exists, read the type out of that, maybe we recognize it.
+    if (file->resc) return FORMAT_RESOURCES;
+  }
+  
+  //TODO If there are formats knowable by suffix or OSType, which can be empty, check for those first.
+  if (!file->datac) return FORMAT_EMPTY;
+  
+  //TODO MacBinary 2+ has a fairly distinctive signature.
+  //TODO Other less reliable signatures.
+  //TODO Distinguish text from binary.
+  
+  return FORMAT_BINARY;
+}
+
+#if 0 /*XXX dispatchers, from first attempt */
+
 /* BinHex.
  */
  
@@ -255,3 +279,4 @@ int diskimage_encode_file(struct file **dst,struct file *src) {
   fprintf(stderr,"TODO %s\n",__func__);//TODO
   return 0;
 }
+#endif

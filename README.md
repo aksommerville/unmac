@@ -26,6 +26,9 @@ Archives (including disk images) must unpack into a directory, which must not ex
 ## TODO
 
 If StuffIt starts looking too painful, there is `unar`, which seems to work for them.
+And `resource_dasm` for resource forks (and so much more!) tho I haven't gotten it working yet.
+
+- [ ] !!! Something is badly broken, probably CompactPro. The Master Zen songs I decoded there are wrong. `unar` decodes them correctly.
 
 - [x] compactpro decode
 - - [x] Multiple blocks.

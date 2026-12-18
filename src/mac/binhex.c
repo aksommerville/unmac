@@ -252,6 +252,8 @@ int binhex_split_parts(
   if (finfo) finfo->flags=(SRC[srcp]<<8)|SRC[srcp+1]; srcp+=2;
   int datac=(SRC[srcp]<<24)|(SRC[srcp+1]<<16)|(SRC[srcp+2]<<8)|SRC[srcp+3]; srcp+=4;
   int resc=(SRC[srcp]<<24)|(SRC[srcp+1]<<16)|(SRC[srcp+2]<<8)|SRC[srcp+3]; srcp+=4;
+  if (finfo) finfo->datac=datac;
+  if (finfo) finfo->resc=resc;
   uint16_t hcrc=(SRC[srcp]<<8)|SRC[srcp+1]; srcp+=2;
   if ((datac<0)||(resc<0)) FAIL("Impossible fork lengths %d,%d",datac,resc)
   REQUIRE(datac+2+resc+2)

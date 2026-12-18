@@ -1,0 +1,63 @@
+BinHex 4, ie "hqx", is described here. This is the only one you're likely to see.
+Versions 1, 2, and 5 also exist.
+There was no version 3.
+
+## Outer file.
+
+Starts with an optional signature line: (This file must be converted with BinHex 4.0)
+Followed by colon, Base64ish Data, and another colon.
+Whitespace is permitted anywhere and is not meaningful.
+
+Lewis notes that some encoders produce a spurious exclamation point before the closing colon.
+
+Use the signature verbatim when encoding, and insert a CR every 64 bytes.
+Those aren't mandatory but of course behavior will vary from decoder to decoder, play it safe.
+
+## Base64ish Data
+
+Works just like Base64, but with a quirky alphabet.
+The code points are in order and are all ASCII.
+There are gaps that you wouldn't expect.
+
+Use this alphabet:
+  0x21,0x22,0x23,0x24,0x25,0x26,0x27,0x28,
+  0x29,0x2a,0x2b,0x2c,0x2d,0x30,0x31,0x32,
+  0x33,0x34,0x35,0x36,0x38,0x39,0x40,0x41,
+  0x42,0x43,0x44,0x45,0x46,0x47,0x48,0x49,
+  0x4a,0x4b,0x4c,0x4d,0x4e,0x50,0x51,0x52,
+  0x53,0x54,0x55,0x56,0x58,0x59,0x5a,0x5b,
+  0x60,0x61,0x62,0x63,0x64,0x65,0x66,0x68,
+  0x69,0x6a,0x6b,0x6c,0x6d,0x70,0x71,0x72,
+  
+After decoding Base64ish, expand RLE:
+ - `0x90 0x00` => `0x90`
+ - `0xNN 0x90 0xMM` => Another M bytes of N.
+
+## Unpacking Serial
+
+```
+ u8 Name length
+... Name
+ u8 Name terminator = 0
+u32 Type
+u32 Creator
+u16 Flags
+u32 Data fork length
+u32 Resource fork length
+u16 Header CRC
+... Data fork
+u16 Data CRC
+... Resource fork
+u16 Resource CRC
+```
+
+## CRC
+
+ - Start with 0x0000.
+ - Read bits of input big-endianly:
+ - - Record high bit of accumulator.
+ - - Shift accumulator left 1.
+ - - Write next bit to accumulator LSB.
+ - - If we shifted off a 1, XOR accumulator by 0x1021.
+ - Continue with two zeroes, where the CRC would be written.
+ - - This is ridiculous.
