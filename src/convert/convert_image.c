@@ -67,6 +67,163 @@ static const uint8_t mac_ctab_8[256*3]={
 0x77,0x55,0x55,0x55,0x44,0x44,0x44,0x22,0x22,0x22,0x11,0x11,0x11,0x00,0x00,0x00,
 };
 
+/* Copy pixels to a PNG image from a PICT image, with possible conversion.
+ */
+ 
+static int unmac_png24_from_pict16(struct png_image *dst,struct pict_pixmap *src) {
+  if (dst->h!=src->h) return -1;
+  if (dst->w!=src->w) return -1;
+  if (dst->pixelsize!=24) return -1;
+  if (src->pixelsize!=16) return -1;
+  uint8_t *dstrow=dst->v;
+  const uint8_t *srcrow=src->v;
+  int yi=src->h;
+  for (;yi-->0;dstrow+=dst->stride,srcrow+=src->stride) {
+    uint8_t *dstp=dstrow;
+    const uint8_t *srcp=srcrow;
+    int xi=src->w;
+    for (;xi-->0;dstp+=3,srcp+=2) {
+      int rgb16=(srcp[0]<<8)|srcp[1];
+      // 16-bit PICT pixels are xrgb1555 (after reading in the native, big-endian, byte order).
+      int r=(rgb16&0x7c00)>>7; r|=r>>5;
+      int g=(rgb16&0x03e0)>>2; g|=g>>5;
+      int b=(rgb16&0x001f)<<3; b|=b>>5;
+      dstp[0]=r;
+      dstp[1]=g;
+      dstp[2]=b;
+    }
+  }
+  return 0;
+}
+
+static int unmac_png_from_pict_rowwise(struct png_image *dst,struct pict_pixmap *src) {
+  if (dst->h!=src->h) return -1;
+  if (dst->stride<src->stride) return -1;
+  uint8_t *dstrow=dst->v;
+  const uint8_t *srcrow=src->v;
+  int yi=src->h;
+  for (;yi-->0;dstrow+=dst->stride,srcrow+=src->stride) {
+    memcpy(dstrow,srcrow,src->stride);
+  }
+  return 0;
+}
+
+/* PNG from PICT.
+ */
+ 
+int unmac_png_from_pict(struct sr_encoder *dst,const void *src,int srcc,const char *refname) {
+  
+  struct pict_pixmap *pixmap=pict_decode(src,srcc,refname);
+  if (!pixmap) return -2; // pict_decode guarantees to log it
+  
+  /* In 1, 2, 4, and 8 bit cases, we could yoink pixmap's pixels. My first attempt did that.
+   * But for 16 bits, we definitely need to rewrite the image. PNG doesn't do 16-bit RGB.
+   * So, to keep it simple, we're copying in all cases.
+   */
+  int depth,colortype;
+  switch (pixmap->pixelsize) {
+    case 1: depth=1; colortype=3; break;
+    case 2: depth=2; colortype=3; break;
+    case 4: depth=4; colortype=3; break;
+    case 8: depth=8; colortype=3; break;
+    case 16: depth=8; colortype=2; break;
+    case 32: depth=8; colortype=6; break;
+    default: pict_pixmap_del(pixmap); return -1;
+  }
+  // If we said indexed but no ctab exists, don't panic, just call it grayscale instead.
+  if ((colortype==3)&&!pixmap->ctabc) {
+    colortype=0;
+  }
+  struct png_image *png=png_image_new(pixmap->w,pixmap->h,depth,colortype);
+  if (!png) {
+    pict_pixmap_del(pixmap);
+    return -1;
+  }
+  
+  /* If there's a color table, copy it over.
+   * Our PICT decoder formats ctab as 24-bit RGB, same as PNG.
+   */
+  if ((colortype==3)&&pixmap->ctabc&&(pixmap->pixelsize<=8)) {
+    if (png_image_add_chunk(png,"PLTE",pixmap->ctab,pixmap->ctabc*3)<0) {
+      png_image_del(png);
+      pict_pixmap_del(pixmap);
+      return -1;
+    }
+  }
+  
+  /* Convert pixels.
+   * TODO We might need something here for 32-bit PICT. I don't have any to test with.
+   */
+  if (pixmap->pixelsize==16) {
+    unmac_png24_from_pict16(png,pixmap);
+  } else {
+    unmac_png_from_pict_rowwise(png,pixmap);
+  }
+  
+  int err=png_encode(dst,png);
+  png_image_del(png);
+  pict_pixmap_del(pixmap);
+  return err;
+}
+
+/* PNG from cicn.
+ */
+ 
+int unmac_png_from_cicn(struct sr_encoder *dst,const void *src,int srcc,const char *refname) {
+  
+  struct pict_pixmap *pixmap=cicn_decode(src,srcc,refname);
+  if (!pixmap) return -2; // cicn_decode guarantees to log it
+  
+  /* In 1, 2, 4, and 8 bit cases, we could yoink pixmap's pixels. My first attempt did that.
+   * But for 16 bits, we definitely need to rewrite the image. PNG doesn't do 16-bit RGB.
+   * So, to keep it simple, we're copying in all cases.
+   */
+  int depth,colortype;
+  switch (pixmap->pixelsize) {
+    case 1: depth=1; colortype=3; break;
+    case 2: depth=2; colortype=3; break;
+    case 4: depth=4; colortype=3; break;
+    case 8: depth=8; colortype=3; break;
+    case 16: depth=8; colortype=2; break;
+    case 32: depth=8; colortype=6; break;
+    default: pict_pixmap_del(pixmap); return -1;
+  }
+  // If we said indexed but no ctab exists, don't panic, just call it grayscale instead.
+  if ((colortype==3)&&!pixmap->ctabc) {
+    colortype=0;
+  }
+  struct png_image *png=png_image_new(pixmap->w,pixmap->h,depth,colortype);
+  if (!png) {
+    pict_pixmap_del(pixmap);
+    return -1;
+  }
+  
+  /* If there's a color table, copy it over.
+   * Our PICT decoder formats ctab as 24-bit RGB, same as PNG.
+   */
+  if ((colortype==3)&&pixmap->ctabc&&(pixmap->pixelsize<=8)) {
+    if (png_image_add_chunk(png,"PLTE",pixmap->ctab,pixmap->ctabc*3)<0) {
+      png_image_del(png);
+      pict_pixmap_del(pixmap);
+      return -1;
+    }
+  }
+  
+  /* Convert pixels.
+   * TODO We might need something here for 32-bit PICT. I don't have any to test with.
+   */
+  if (pixmap->pixelsize==16) {
+    unmac_png24_from_pict16(png,pixmap);
+  } else {
+    unmac_png_from_pict_rowwise(png,pixmap);
+  }
+  
+  int err=png_encode(dst,png);
+  png_image_del(png);
+  pict_pixmap_del(pixmap);
+  return err;
+}
+
 /* Conversion primitives, one row at a time.
  */
  
@@ -143,104 +300,6 @@ static void cvt_rgba_i8m(uint8_t *dst,const uint8_t *bits,const uint8_t *mask,in
 
 static void cvt_y1(uint8_t *dst,const uint8_t *src,int stride) {
   for (;stride-->0;dst++,src++) *dst=~*src;
-}
-
-/* Copy pixels to a PNG image from a PICT image, with possible conversion.
- */
- 
-static int unmac_png24_from_pict16(struct png_image *dst,struct pict_pixmap *src) {
-  if (dst->h!=src->h) return -1;
-  if (dst->w!=src->w) return -1;
-  if (dst->pixelsize!=24) return -1;
-  if (src->pixelsize!=16) return -1;
-  uint8_t *dstrow=dst->v;
-  const uint8_t *srcrow=src->v;
-  int yi=src->h;
-  for (;yi-->0;dstrow+=dst->stride,srcrow+=src->stride) {
-    uint8_t *dstp=dstrow;
-    const uint8_t *srcp=srcrow;
-    int xi=src->w;
-    for (;xi-->0;dstp+=3,srcp+=2) {
-      int rgb16=(srcp[0]<<8)|srcp[1];
-      // 16-bit PICT pixels are xrgb1555 (after reading in the native, big-endian, byte order).
-      int r=(rgb16&0x7c00)>>7; r|=r>>5;
-      int g=(rgb16&0x03e0)>>2; g|=g>>5;
-      int b=(rgb16&0x001f)<<3; b|=b>>5;
-      dstp[0]=r;
-      dstp[1]=g;
-      dstp[2]=b;
-    }
-  }
-  return 0;
-}
-
-static int unmac_png_from_pict_rowwise(struct png_image *dst,struct pict_pixmap *src) {
-  if (dst->h!=src->h) return -1;
-  if (dst->stride<src->stride) return -1;
-  uint8_t *dstrow=dst->v;
-  const uint8_t *srcrow=src->v;
-  int yi=src->h;
-  for (;yi-->0;dstrow+=dst->stride,srcrow+=src->stride) {
-    memcpy(dstrow,srcrow,src->stride);
-  }
-  return 0;
-}
-
-/* PNG from PICT.
- */
- 
-int unmac_png_from_pict(struct sr_encoder *dst,const void *src,int srcc,const char *refname) {
-  
-  struct pict_pixmap *pixmap=pict_decode(src,srcc,refname);
-  if (!pixmap) return -2; // pict_decode guarantees to log it
-  
-  /* In 1, 4, and 8 bit cases, we could yoink pixmap's pixels. My first attempt did that.
-   * But for 16 bits, we definitely need to rewrite the image. PNG doesn't do 16-bit RGB.
-   * So, to keep it simple, we're copying in all cases.
-   */
-  int depth,colortype;
-  switch (pixmap->pixelsize) {
-    case 1: depth=1; colortype=3; break;
-    case 4: depth=4; colortype=3; break;
-    case 8: depth=8; colortype=3; break;
-    case 16: depth=8; colortype=2; break;
-    case 32: depth=8; colortype=6; break;
-    default: pict_pixmap_del(pixmap); return -1;
-  }
-  // If we said indexed but no ctab exists, don't panic, just call it grayscale instead.
-  if ((colortype==3)&&!pixmap->ctabc) {
-    colortype=0;
-  }
-  struct png_image *png=png_image_new(pixmap->w,pixmap->h,depth,colortype);
-  if (!png) {
-    pict_pixmap_del(pixmap);
-    return -1;
-  }
-  
-  /* If there's a color table, copy it over.
-   * Our PICT decoder formats ctab as 24-bit RGB, same as PNG.
-   */
-  if ((colortype==3)&&pixmap->ctabc&&(pixmap->pixelsize<=8)) {
-    if (png_image_add_chunk(png,"PLTE",pixmap->ctab,pixmap->ctabc*3)<0) {
-      png_image_del(png);
-      pict_pixmap_del(pixmap);
-      return -1;
-    }
-  }
-  
-  /* Convert pixels.
-   * TODO We might need something here for 32-bit PICT. I don't have any to test with.
-   */
-  if (pixmap->pixelsize==16) {
-    unmac_png24_from_pict16(png,pixmap);
-  } else {
-    unmac_png_from_pict_rowwise(png,pixmap);
-  }
-  
-  int err=png_encode(dst,png);
-  png_image_del(png);
-  pict_pixmap_del(pixmap);
-  return err;
 }
 
 /* PNG from fixed-format icons.

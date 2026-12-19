@@ -1,0 +1,10 @@
+OCNT count
+LSTC *****
+DWRD delay (secs)
+DWRD SPRT ID
+DWRD h
+DWRD v
+DWRD userID
+DWRD PATH ID
+DWRD flag (-1 for none)
+LSTE *****

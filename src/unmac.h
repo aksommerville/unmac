@@ -91,6 +91,7 @@ int unmac_guess_format(struct file *file);
 #define FORMAT_pltt        45 /* Color palette ("palette" vs "table"?) */
 #define FORMAT_movv        46 /* QuickTime */
 #define FORMAT_sfnt        47 /* "Outline font". TrueType? */
+#define FORMAT_TMPL        48 /* ResEdit template. */
 // Standard text resources:
 #define FORMAT_STR         60
 #define FORMAT_STR_        61
@@ -116,6 +117,12 @@ int unmac_eval_ostype(void *dst,const char *src,int srcc);
 int unmac_sanitize_file_name(char *dst,int dsta,const char *src,int srcc);
 
 int unmac_png_from_pict(struct sr_encoder *dst,const void *src,int srcc,const char *refname);
+int unmac_png_from_cicn(struct sr_encoder *dst,const void *src,int srcc,const char *refname);
 int unmac_png_from_icon(struct sr_encoder *dst,const void *src,int srcc,int w,int pixelsize,int mask,const char *refname);
+
+/* Human-readable text from a ResEdit "TMPL" template.
+ * We don't offer the reverse, but it wouldn't be hard.
+ */
+int unmac_decode_tmpl(struct sr_encoder *dst,const void *src,int srcc,const char *refname);
 
 #endif

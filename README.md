@@ -53,10 +53,13 @@ And `resource_dasm` for resource forks (and so much more!) tho I haven't gotten 
 
 - [ ] At a high level, sanitize file names before creating files.
 - [x] Helper to pack and unpack resource forks.
-- [ ] Converting PICT? Maybe only if they're composed only of CopyBits commands.
-- [ ] The other image types should be a snap: ICON, cicn...
+- [x] Converting PICT? Maybe only if they're composed only of CopyBits commands.
+- [x] The other image types should be a snap: ICON, cicn...
 - [ ] Would be really cool to extract assets from HyperCard stacks. That might be too much.
 - [ ] Read-only mode, omit '-o' and have it describe the input (by content, not path). eg "This is a BinHex file, it should be named '.hqx'" or "This is a StuffIt file, and here's its TOC:"
+- [ ] Finish PICT conversion. Three packing cases are unimplemented because I don't have test images.
+- [ ] PICT: We're not handling mismatched bounds correctly. Visible in a few bandit-exe images, where we get some excess on the right shoulder.
+- [ ] cicn: These are probably the same as PICT CopyBits commands, ie PixMap.
 
 - [x] 20060613-games: All StuffIt, and lots of promising archives. ...ha ha wow, a bunch I didn't even remember
 - [x] ANDYGAMES05/Release12_25_05.sit.hqx

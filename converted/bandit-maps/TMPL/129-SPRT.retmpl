@@ -1,0 +1,35 @@
+DWRD proc ID
+DWRD PICT ID
+DWRD row (-1=rand)
+DWRD col (-1=rand)
+DWRD layer
+BOOL hurts player
+BOOL hurt by sword
+DWRD blocksize
+DWRD damage to player
+DWRD hp
+BBIT ?prize
+BBIT ?prize
+BBIT ?prize
+BBIT ?prize
+BBIT ?prize
+BBIT ?prize
+BBIT ?prize
+BBIT ?prize
+BBIT ?prize
+BBIT ?prize
+BBIT ?prize
+BBIT nothing prize
+BBIT arrow prize
+BBIT bomb prize
+BBIT heart prize
+BBIT coin prize
+BOOL may pick up
+DWRD corpse column (-1=none)
+DWRD corpse row (-1=none)
+BOOL solid
+BOOL blood
+BOOL death flourish
+BOOL no push-over
+DWRD class
+H01C unused

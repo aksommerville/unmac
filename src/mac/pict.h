@@ -26,6 +26,11 @@ void pict_pixmap_del(struct pict_pixmap *pixmap);
  */
 struct pict_pixmap *pict_decode(const void *src,int srcc,const char *refname);
 
+/* cicn and PICT are not the same thing, but cicn is identical to the interesting part of PICT.
+ * We can handle both.
+ */
+struct pict_pixmap *cicn_decode(const void *src,int srcc,const char *refname);
+
 /* Pixels are initially zero, stride is the minimum, and (ctab) unset.
  * We permit odd strides; QuickDraw did not.
  * (pixelsize) must be 1, 4, 8, 16, or 32. There were no 2 or 24 bit pixmaps in QuickDraw.

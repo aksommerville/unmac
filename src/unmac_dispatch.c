@@ -137,6 +137,7 @@ int unmac_format_from_path(const char *path,int pathc) {
     _("pltt",pltt)
     _("movv",movv)
     _("sfnt",sfnt)
+    _("TMPL",TMPL)
     _("STR%20",STR) _("STR ",STR) _("STR",STR)
     _("STR%23",STR_) _("STR#",STR_)
     _("styl",styl)

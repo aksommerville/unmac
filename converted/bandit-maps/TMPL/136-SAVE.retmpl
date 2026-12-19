@@ -1,0 +1,67 @@
+DWRD current weapon
+DWRD hp
+DWRD max hp
+DWRD coin count
+H020 flags
+DBYT corpses to witch
+H01F bytes
+DWRD map ID
+DWRD player H
+DWRD player V
+DLNG elapsed time (ticks)
+DWRD people killed
+DWRD monsters killed
+DLNG start time
+BBIT $8000: penguin
+BBIT $4000: bobomb
+BBIT $2000: wanted
+BBIT $1000: 100% complete
+BBIT unused (player flag)
+BBIT unused (player flag)
+BBIT unused (player flag)
+BBIT unused (player flag)
+BBIT unused (player flag)
+BBIT unused (player flag)
+BBIT unused (player flag)
+BBIT unused (player flag)
+BBIT unused (player flag)
+BBIT unused (player flag)
+BBIT unused (player flag)
+BBIT unused (player flag)
+DWRD cops killed
+DWRD times chased by cops
+DWRD bodies dumped
+DLNG elapsed real time
+DWRD carry proc
+DWRD carry PICT
+DWRD carry user ID
+DWRD carry column
+DWRD carry row
+DLNG walk dist
+DLNG ride dist
+DLNG slide dist
+DWRD vases broken
+DWRD session count
+DWRD penguins killed
+DWRD livestock killed
+HLNG last play date
+H016 unused
+OCNT weapon count
+LSTC *****
+H008 unused
+DWRD weapon number
+HLNG unused
+DWRD cicn ID
+H020 name (32 bytes)
+DWRD proc
+DWRD WEPN ID
+DWRD param 1
+DWRD param 2
+DWRD param 3
+DWRD param 4
+DWRD shots
+DWRD hits (-1=NA)
+DWRD kills (-1=NA)
+DBYT disabled
+H00F unused
+LSTE ***** 

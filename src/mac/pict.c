@@ -64,7 +64,7 @@ void pict_pixmap_del(struct pict_pixmap *pixmap) {
 struct pict_pixmap *pict_pixmap_new(int w,int h,int pixelsize) {
   if ((w<1)||(w>0x7fff)) return 0;
   if ((h<1)||(h>0x7fff)) return 0;
-  if ((pixelsize!=1)&&(pixelsize!=4)&&(pixelsize!=8)&&(pixelsize!=16)&&(pixelsize!=32)) return 0;
+  if ((pixelsize!=1)&&(pixelsize!=2)&&(pixelsize!=4)&&(pixelsize!=8)&&(pixelsize!=16)&&(pixelsize!=32)) return 0;
   int stride=(w*pixelsize+7)>>3;
   if (stride>INT_MAX/h) return 0;
   int imglen=stride*h;
@@ -194,7 +194,15 @@ static int pict_copybits_packed(struct pict_context *ctx,const uint8_t *src,int 
  */
  
 static int pict_copybits_unpacked(struct pict_context *ctx,const uint8_t *src,int srcc) {
-  return pict_log(ctx,"TODO %s [%s:%d] srcc=%d",__func__,__FILE__,__LINE__,srcc);//TODO
+  int expect=ctx->rowBytes*ctx->pixmap->h;
+  if (expect>srcc) return pict_log(ctx,"Unexpected EOF in pixels. expect=%d actual=%d",expect,srcc);
+  // Copy rowwise in case the strides are different.
+  uint8_t *dstrow=ctx->pixmap->v;
+  int yi=ctx->pixmap->h;
+  for (;yi-->0;dstrow+=ctx->pixmap->stride,src+=ctx->rowBytes) {
+    memcpy(dstrow,src,ctx->pixmap->stride);
+  }
+  return expect;
 }
 
 /* CopyBits content: 32-bit pixels stored as 24.
@@ -370,7 +378,7 @@ static int pict_copybits(struct pict_context *ctx,int opcode,int packed,int colo
   /* Allocate the pixmap.
    */
   if (!(ctx->pixmap=pict_pixmap_new(boundsr-boundsl,boundsb-boundst,pixelSize))) {
-    return pict_log(ctx,"Failed to allocate pixmap. bounds=%d,%d,%d,%d pxielsize=%d",boundst,boundsl,boundsb,boundsr,pixelSize);
+    return pict_log(ctx,"Failed to allocate pixmap. bounds=%d,%d,%d,%d pixelsize=%d",boundst,boundsl,boundsb,boundsr,pixelSize);
   }
   
   /* Color table.
@@ -446,6 +454,7 @@ static int pict_copybits(struct pict_context *ctx,int opcode,int packed,int colo
   int err=-1;
   switch (packType) {
     // TODO bandit-exe only contains packed and rle16. Find test cases for the other 3.
+    // 1(unpacked): All cicn from that same file hit it.
     case 0: { // "default". This means rowwise PackBits for the two "Pack" opcodes. Not sure for the rest.
         if (packed) err=pict_copybits_packed(ctx,SRC+srcp,srcc-srcp);
         else err=pict_copybits_unpacked(ctx,SRC+srcp,srcc-srcp);
@@ -623,345 +632,28 @@ struct pict_pixmap *pict_decode(const void *src,int srcc,const char *refname) {
   return pixmap;
 }
 
-/* XXX Aborted first attempt.
- * Was mostly working, as far as it goes.
+/* Decode cicn.
+ * XXX We get a sensible header but nothing else works. Come back here when I have the patience.
  */
-#if 0
 
-/* Init.
- */
- 
-int pict_decoder_init(struct pict_decoder *decoder,const void *src,int srcc) {
-  if (!decoder||!src||(srcc<10)) return -1;
-  memset(decoder,0,sizeof(struct pict_decoder));
-  decoder->src=src;
-  decoder->srcc=srcc;
-  decoder->framex=(decoder->src[2]<<8)|decoder->src[3];
-  decoder->framey=(decoder->src[4]<<8)|decoder->src[5];
-  decoder->framew=(decoder->src[6]<<8)|decoder->src[7];
-  decoder->frameh=(decoder->src[8]<<8)|decoder->src[9];
-  decoder->srcp=10;
-  decoder->version=1;
-  return 0;
+struct pict_pixmap *cicn_decode(const void *src,int srcc,const char *refname) {
+  return 0;//XXX
+  struct pict_context ctx={
+    .src=src,
+    .srcc=srcc,
+    .refname=refname,
+  };
+  int err=-1;
+  {
+    err=pict_copybits(&ctx,0x9a,0,1,0);
+  }
+  if ((err<0)||!ctx.pixmap) {
+    pict_log(&ctx,"Unspecified error decoding PICT.");
+    pict_context_cleanup(&ctx);
+    return 0;
+  }
+  struct pict_pixmap *pixmap=ctx.pixmap; // yoink
+  ctx.pixmap=0;
+  pict_context_cleanup(&ctx);
+  return pixmap;
 }
-
-/* Just for logging.
- */
- 
-static const char *repr_packType(int packType) {
-  switch (packType) {
-    case 0: return "default -- row lengths and PackBits";
-    case 1: return "unpacked";
-    case 2: return "remove pad byte, 32=>24";
-    case 3: return "rle for 16-bit";
-    case 4: return "rle for 32-bit";
-    default: return "???";
-  }
-}
-
-/* Measure one of the CopyBits-ish command arguments.
- */
- 
-int pict_measure_copybits_cmd(const void *src,int srcc,int colortable,int region,int packed) {
-  const uint8_t *SRC=src;
-  int srcp=0;
-  if (srcc<48) return -1;
-  
-  /* Extracting fields to aid reverse engineering.
-   * Not sure we'll actually need any of this.
-   */
-  #define _16 ({ if (srcp>srcc-2) return -1; int _n=(SRC[srcp]<<8)|SRC[srcp+1]; srcp+=2; (_n); })
-  #define _32 ({ if (srcp>srcc-4) return -1; int _n=(SRC[srcp]<<24)|(SRC[srcp+1]<<16)|(SRC[srcp+2]<<8)|SRC[srcp+3]; srcp+=4; (_n); })
-  int rowBytes=_16;
-  int boundst=_16;
-  int boundsl=_16;
-  int boundsb=_16;
-  int boundsr=_16;
-  int pmVersion=_16;
-  int packType=_16;
-  int packSize=_32;
-  int hRes=_32; // u16.16
-  int vRes=_32; // u16.16
-  int pixelType=_16;
-  int pixelSize=_16;
-  int cmpCount=_16;
-  int cmpSize=_16;
-  int planeBytes=_32;
-  int pmTable=_32;
-  int pmReserved=_32;
-  fprintf(stderr,"Read PixMap header:\n");
-  fprintf(stderr,"    rowBytes: %d | 0x%04x\n",rowBytes&0x3fff,rowBytes&0xc000);
-  fprintf(stderr,"      bounds: %d,%d,%d,%d (t,l,b,r)\n",boundst,boundsl,boundsb,boundsr);
-  fprintf(stderr,"   pmVersion: %d\n",pmVersion);
-  fprintf(stderr,"    packType: %d (%s)\n",packType,repr_packType(packType));
-  fprintf(stderr,"    packSize: %d\n",packSize);
-  fprintf(stderr,"         res: %08x,%08x (u16.16)\n",hRes,vRes);
-  fprintf(stderr,"   pixelType: %d (%s)\n",pixelType,(pixelType==0)?"index":(pixelType==16)?"direct":"???");
-  fprintf(stderr,"   pixelSize: %d\n",pixelSize);
-  fprintf(stderr,"    cmpCount: %d\n",cmpCount);
-  fprintf(stderr,"     cmpSize: %d\n",cmpSize);
-  fprintf(stderr,"  planeBytes: %d\n",planeBytes);
-  fprintf(stderr,"     pmTable: 0x%08x\n",pmTable);
-  fprintf(stderr,"  pmReserved: 0x%08x\n",pmReserved);
-  
-  /* Color table.
-   */
-  if (colortable) {
-    int ctSeed=_32;
-    int ctFlags=_16;
-    int ctSize=_16+1;
-    fprintf(stderr,"ctSeed=0x%08x ctFlags=0x%04x ctSize=%d(adjusted)\n",ctSeed,ctFlags,ctSize);
-    if (srcp>srcc-ctSize*8) return -1; // yes a whopping 8 bytes per color.
-    int i=ctSize;
-    while (i-->0) {
-      int cv=_16;
-      int cr=_16;
-      int cg=_16;
-      int cb=_16;
-      fprintf(stderr,"  [%d] = %04x,%04x,%04x\n",cv,cr,cg,cb);
-    }
-  }
-  
-  /* srcRect, dstRect, mode
-   */
-  int srct=_16;
-  int srcl=_16;
-  int srcb=_16;
-  int srcr=_16;
-  int dstt=_16;
-  int dstl=_16;
-  int dstb=_16;
-  int dstr=_16;
-  int mode=_16;
-  fprintf(stderr,"srcRect=%d,%d,%d,%d dstRect=%d,%d,%d,%d mode=%d\n",srct,srcl,srcb,srcr,dstt,dstl,dstb,dstr,mode);
-  
-  /* Region.
-   */
-  if (region) {
-    fprintf(stderr,"%s:%d:TODO: Skip clipping region.\n",__FILE__,__LINE__);//TODO
-    return -1;
-  }
-  
-  /* Pixel data.
-   */
-  if (packType==0) { // "Default" packing, an odd and opinionated RLE.
-    // Each row begins with a length byte.
-    // Stop at the first zero, and consume that zero.
-    // Do not stop after the final row. For some reason.
-    for (;;) {
-      if (srcp>srcc) return -1; // Missing terminator.
-      int rowlen=SRC[srcp++];
-      if (!rowlen) break; // Cool, done, wherever we are.
-      if (srcp>srcc-rowlen) return -1; // Invalid row length.
-      srcp+=rowlen;
-    }
-  } else if (packType==1) { // Unpacked; length should be rowBytes*(boundsb-boundst).
-    int datalen=(rowBytes&0x3fff)*(boundsb-boundst);
-    fprintf(stderr,"datalen=%d remaining=%d\n",datalen,srcc-srcp);
-    if (datalen<0) return -1;
-    if (srcp>srcc-datalen) return -1;
-    // IM says packType 0 means no packing.
-    fprintf(stderr,"Skipping %d bytes of what is hopefully raw image data.\n",datalen);
-    srcp+=datalen;
-  } else {
-    fprintf(stderr,"%s:%d: packType %d not supported\n",__FILE__,__LINE__,packType);//TODO there are at least 3 more defined in IM.
-  }
-  
-  #undef _16
-  #undef _32
-  return srcp;
-}
-
-/* Next command.
- */
-
-int pict_decode_next(struct pict_command *cmd,struct pict_decoder *decoder) {
-  if (decoder->srcp>=decoder->srcc) return 0;
-  
-  /* In version 2, we skip to the next 16-bit boundary, then read 16 bits.
-   * Version 1, it's just the next byte.
-   */
-  if (decoder->version==2) {
-    if (decoder->srcp&1) decoder->srcp++;
-    if (decoder->srcp>decoder->srcc-2) return -1;
-    cmd->cmd=(decoder->src[decoder->srcp]<<8)|decoder->src[decoder->srcp+1];
-    decoder->srcp+=2;
-  } else if (decoder->version==1) {
-    cmd->cmd=decoder->src[decoder->srcp++];
-  } else {
-    return -1;
-  }
-  
-  /* Determine argument length.
-   * Also process VersionOp and OpEndPic.
-   */
-  cmd->argv=decoder->src+decoder->srcp;
-  cmd->argc=0;
-  #define ARGLEN(c) { \
-    cmd->argc=(c); \
-    if (decoder->srcp>decoder->srcc-cmd->argc) return -1; \
-    decoder->srcp+=cmd->argc; \
-  }
-  switch (cmd->cmd) {
-  
-    /* Fixed-size commands that we don't act on.
-     */
-    case PICT_NOP: break;
-    case PICT_BkPat: ARGLEN(8) break;
-    case PICT_TxFont: ARGLEN(2) break;
-    case PICT_TxFace: ARGLEN(1) break;
-    case PICT_TxMode: ARGLEN(2) break;
-    case PICT_SpExtra: ARGLEN(4) break;
-    case PICT_PnSize: ARGLEN(4) break;
-    case PICT_PnMode: ARGLEN(2) break;
-    case PICT_PnPat: ARGLEN(8) break;
-    case PICT_FillPat: ARGLEN(8) break;
-    case PICT_OvSize: ARGLEN(4) break;
-    case PICT_Origin: ARGLEN(4) break;
-    case PICT_TxSize: ARGLEN(2) break;
-    case PICT_FgColor: ARGLEN(4) break;
-    case PICT_BkColor: ARGLEN(4) break;
-    case PICT_TxRatio: ARGLEN(8) break;
-    case PICT_PnLocHFrac: ARGLEN(2) break;
-    case PICT_ChExtra: ARGLEN(2) break;
-    case PICT_RGBFgCol: ARGLEN(8) break;
-    case PICT_RGBBkCol: ARGLEN(8) break;
-    case PICT_HiliteMode: break;
-    case PICT_HiliteColor: ARGLEN(8) break;
-    case PICT_DefHilite: break;
-    case PICT_OpColor: ARGLEN(8) break;
-    case PICT_Line: ARGLEN(8) break;
-    case PICT_LineFrom: ARGLEN(4) break;
-    case PICT_ShortLine: ARGLEN(6) break;
-    case PICT_ShortLineFrom: ARGLEN(2) break;
-    case PICT_lineJustify: ARGLEN(10) break;
-    case PICT_glyphState: ARGLEN(8) break;
-    case PICT_frameRect: ARGLEN(8) break;
-    case PICT_paintRect: ARGLEN(8) break;
-    case PICT_eraseRect: ARGLEN(8) break;
-    case PICT_invertRect: ARGLEN(8) break;
-    case PICT_fillRect: ARGLEN(8) break;
-    case PICT_frameSameRect: break;
-    case PICT_paintSameRect: break;
-    case PICT_eraseSameRect: break;
-    case PICT_invertSameRect: break;
-    case PICT_fillSameRect: break;
-    case PICT_frameRRect: ARGLEN(8) break;
-    case PICT_paintRRect: ARGLEN(8) break;
-    case PICT_eraseRRect: ARGLEN(8) break;
-    case PICT_invertRRect: ARGLEN(8) break;
-    case PICT_fillRRect: ARGLEN(8) break;
-    case PICT_frameSameRRect: break;
-    case PICT_paintSameRRect: break;
-    case PICT_eraseSameRRect: break;
-    case PICT_invertSameRRect: break;
-    case PICT_fillSameRRect: break;
-    case PICT_frameOval: ARGLEN(8) break;
-    case PICT_paintOval: ARGLEN(8) break;
-    case PICT_eraseOval: ARGLEN(8) break;
-    case PICT_invertOval: ARGLEN(8) break;
-    case PICT_fillOval: ARGLEN(8) break;
-    case PICT_frameSameOval: break;
-    case PICT_paintSameOval: break;
-    case PICT_eraseSameOval: break;
-    case PICT_invertSameOval: break;
-    case PICT_fillSameOval: break;
-    case PICT_frameArc: ARGLEN(12) break;
-    case PICT_paintArc: ARGLEN(12) break;
-    case PICT_eraseArc: ARGLEN(12) break;
-    case PICT_invertArc: ARGLEN(12) break;
-    case PICT_fillArc: ARGLEN(12) break;
-    case PICT_frameSameArc: ARGLEN(8) break;
-    case PICT_paintSameArc: ARGLEN(8) break;
-    case PICT_eraseSameArc: ARGLEN(8) break;
-    case PICT_invertSameArc: ARGLEN(8) break;
-    case PICT_fillSameArc: ARGLEN(8) break;
-    case PICT_ShortComment: ARGLEN(2) break;
-    case PICT_Version: ARGLEN(2) break;
-    case PICT_HeaderOp: ARGLEN(24) break;
-    
-    case PICT_Clip: { // Appears to start with an inclusive 2-byte length. Then data that we'll ignore.
-        if (decoder->srcp>decoder->srcc-2) return -1;
-        int len=(decoder->src[decoder->srcp]<<8)|decoder->src[decoder->srcp+1];
-        if (decoder->srcp>decoder->srcc-len) return -1;
-        cmd->argc=len;
-        decoder->srcp+=len;
-      } break;
-    
-    // CopyBits.
-    case PICT_BitsRect: {
-        if ((cmd->argc=pict_measure_copybits_cmd(decoder->src+decoder->srcp,decoder->srcc-decoder->srcp,1,0,0))<0) return -1;
-        decoder->srcp+=cmd->argc;
-      } break;
-    case PICT_BitsRgn: {
-        if ((cmd->argc=pict_measure_copybits_cmd(decoder->src+decoder->srcp,decoder->srcc-decoder->srcp,1,1,0))<0) return -1;
-        decoder->srcp+=cmd->argc;
-      } break;
-    case PICT_PackBitsRect: {
-        if ((cmd->argc=pict_measure_copybits_cmd(decoder->src+decoder->srcp,decoder->srcc-decoder->srcp,1,0,1))<0) return -1;
-        decoder->srcp+=cmd->argc;
-      } break;
-    case PICT_PackBitsRgn: {
-        if ((cmd->argc=pict_measure_copybits_cmd(decoder->src+decoder->srcp,decoder->srcc-decoder->srcp,1,1,1))<0) return -1;
-        decoder->srcp+=cmd->argc;
-      } break;
-    case PICT_DirectBitsRect: {
-        if ((cmd->argc=pict_measure_copybits_cmd(decoder->src+decoder->srcp,decoder->srcc-decoder->srcp,0,0,0))<0) return -1;
-        decoder->srcp+=cmd->argc;
-      } break;
-    case PICT_DirectBitsRgn: {
-        if ((cmd->argc=pict_measure_copybits_cmd(decoder->src+decoder->srcp,decoder->srcc-decoder->srcp,0,1,0))<0) return -1;
-        decoder->srcp+=cmd->argc;
-      } break;
-
-#if 0 /*TODO Variable-length commands. */
-#define PICT_BkPixPat              0x0012 /* ...:pixpat */
-#define PICT_PnPixPat              0x0013 /* ...:pixpat */
-#define PICT_FillPixPat            0x0014 /* ...:pixpat */
-#define PICT_LongText              0x0028 /* 2:x,2:y,1:len,...:text */
-#define PICT_DHText                0x0029 /* 1:dx,1:len,...:text */
-#define PICT_DVText                0x002a /* 1:dy,1:len,...:text */
-#define PICT_DHDVText              0x002b /* 1:dx,1:dy,1:len,...:text */
-#define PICT_fontName              0x002c /* 2:unknown,2:fontid,1:len,...:text */
-#define PICT_framePoly             0x0070 /* ... */
-#define PICT_paintPoly             0x0071 /* ... */
-#define PICT_erasePoly             0x0072 /* ... */
-#define PICT_invertPoly            0x0073 /* ... */
-#define PICT_fillPoly              0x0074 /* ... */
-#define PICT_frameRgn              0x0080 /* ... */
-#define PICT_paintRgn              0x0081 /* ... */
-#define PICT_eraseRgn              0x0082 /* ... */
-#define PICT_invertRgn             0x0083 /* ... */
-#define PICT_fillRgn               0x0084 /* ... */
-#define PICT_LongComment           0x00a1
-#define PICT_CompressedQuickTime   0x8200
-#define PICT_UncompressedQuickTime 0x8201
-#endif
-    
-    /* Parse control: VersionOp, OpEndPic.
-     */
-    case PICT_VersionOp: {
-        ARGLEN(1)
-        decoder->version=cmd->argv[0];
-      } break;
-    case PICT_OpEndPic: {
-        // OpEndPic will return like any other command, but we poison the decoder so nothing else will ever be reported.
-        decoder->srcp=decoder->srcc;
-      } break;
-      
-    default: {
-        // A lil cudgel while reverse engineering, to stop and dump at each unknown opcode.
-        // In bandit-exe, they're all 0x98(PackBitsRect) and 0x9a(DirectBitsRect). Which is good, that's what I expected.
-        fprintf(stderr,"PICT decode stalled at command 0x%04x:\n",cmd->cmd);
-        int c=decoder->srcc-decoder->srcp;
-        if (c>256) {
-          fprintf(stderr,"Dumping first 256 of %d bytes remaining:\n",c);
-          c=256;
-        }
-        unmac_dump_hex(decoder->src+decoder->srcp,c,0);
-      } return -1;
-  }
-  #undef ARGLEN
-  return 1;
-}
-#endif

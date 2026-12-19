@@ -20,7 +20,7 @@ static int unmac_convert_file(const char *dstpath,const char *srcpath) {
   switch (format) {
     case FORMAT_PICT: err=unmac_png_from_pict(&cvt,srcfile->data,srcfile->datac,srcpath); sfx=".png"; break;
     case FORMAT_ICON: err=unmac_png_from_icon(&cvt,srcfile->data,srcfile->datac,32,1,0,srcpath); sfx=".png"; break;
-    case FORMAT_cicn: break;//TODO
+    case FORMAT_cicn: break;//TODO This should work, but is currently defeating me: err=unmac_png_from_cicn(&cvt,srcfile->data,srcfile->datac,srcpath); sfx=".png"; break;
     case FORMAT_ics4: err=unmac_png_from_icon(&cvt,srcfile->data,srcfile->datac,16,4,0,srcpath); sfx=".png"; break;
     case FORMAT_ics8: err=unmac_png_from_icon(&cvt,srcfile->data,srcfile->datac,16,8,0,srcpath); sfx=".png"; break;
     case FORMAT_icl4: err=unmac_png_from_icon(&cvt,srcfile->data,srcfile->datac,32,4,0,srcpath); sfx=".png"; break;
@@ -43,6 +43,7 @@ static int unmac_convert_file(const char *dstpath,const char *srcpath) {
     case FORMAT_pltt: break;//TODO
     case FORMAT_movv: break;//TODO
     case FORMAT_sfnt: break;//TODO
+    case FORMAT_TMPL: err=unmac_decode_tmpl(&cvt,srcfile->data,srcfile->datac,srcpath); sfx=".retmpl"; break;
     case FORMAT_STR: break;//TODO
     case FORMAT_STR_: break;//TODO
     case FORMAT_styl: break;//TODO

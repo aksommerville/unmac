@@ -1,0 +1,9 @@
+OCNT sprite count
+LSTC *****
+DWRD h
+DWRD v
+DWRD SPRT ID
+DWRD user ID
+DWRD PATH ID
+DWRD death SCRP
+LSTE *****
