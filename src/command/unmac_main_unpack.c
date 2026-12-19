@@ -62,13 +62,91 @@ static int unmac_unpack_macbinary(const char *dstpath,struct file *srcfile) {
   return err;
 }
 
+/* Unpack resources: context and callback.
+ */
+ 
+struct unmac_unpack_resources_context {
+  const char *dstpath;
+  char pvtype[4];
+};
+
+static int unmac_unpack_resources_cb(const void *type,uint16_t rid,const void *v,int c,const char *name,int namec,uint8_t attr,void *userdata) {
+  struct unmac_unpack_resources_context *ctx=userdata;
+  
+  char trepr[16];
+  int treprc=unmac_repr_ostype(trepr,sizeof(trepr),type);
+  if ((treprc<1)||(treprc>sizeof(trepr))) return -1;
+  
+  // Make the type directory if we need to.
+  // We'll assume that there is never a leading "\0\0\0\0" type, because that would be insane.
+  if (memcmp(ctx->pvtype,type,4)) {
+    memcpy(ctx->pvtype,type,4);
+    char path[1024];
+    int pathc=snprintf(path,sizeof(path),"%s/%.*s",ctx->dstpath,treprc,trepr);
+    if ((pathc<1)||(pathc>=sizeof(path))) return -1;
+    if (dir_mkdir(path)<0) return -1;
+  }
+  
+  char path[1024];
+  int pathc=snprintf(path,sizeof(path),"%s/%.*s/%d",ctx->dstpath,treprc,trepr,rid);
+  if ((pathc<1)||(pathc>=sizeof(path))) return -1;
+  if (namec) {
+    path[pathc++]='-';
+    int err=unmac_sanitize_file_name(path+pathc,sizeof(path)-pathc,name,namec);
+    if ((err<0)||(pathc>=sizeof(path)-err)) return -1;
+    pathc+=err;
+    path[pathc]=0;
+  }
+  
+  if (file_write(path,v,c)<0) {
+    fprintf(stderr,"%s: Failed to write %d-byte resource.\n",path,c);
+    return -2;
+  }
+  return 0;
+}
+
 /* Unpack a resource fork.
  * We'll produce a file for each resource, potentially thousands of them, in the named directory.
  */
  
 static int unmac_unpack_resources(const char *dstpath,struct file *srcfile) {
-  fprintf(stderr,"TODO %s\n",__func__);
-  return -2;
+  
+  if (file_get_type(dstpath)) {
+    fprintf(stderr,"%s: Output file already exists.\n",dstpath);
+    return -2;
+  }
+  
+  const void *v=srcfile->res;
+  int c=srcfile->resc;
+  if (!c) {
+    v=srcfile->data;
+    c=srcfile->datac;
+  }
+  struct resfork *resfork=resfork_new_borrow(v,c);
+  if (!resfork) {
+    fprintf(stderr,"%.*s: Failed to decode resource fork.\n",srcfile->pathc,srcfile->path);
+    return -2;
+  }
+  
+  if (dir_mkdir(dstpath)<0) {
+    fprintf(stderr,"%s: mkdir failed\n",dstpath);
+    resfork_del(resfork);
+    return -2;
+  }
+  
+  struct unmac_unpack_resources_context ctx={
+    .dstpath=dstpath,
+  };
+  int err=resfork_for_each(resfork,unmac_unpack_resources_cb,&ctx);
+  if (err<0) {
+    if (err!=-2) fprintf(stderr,"%s: Unspecified error writing out resources.\n",dstpath);
+    resfork_del(resfork);
+    dir_rmrf(dstpath);
+    return -2;
+  }
+  
+  resfork_del(resfork);
+  return 0;
 }
 
 /* Unpack an HFS image, StuffIt archive, or CompactPro archive.

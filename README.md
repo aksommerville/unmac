@@ -23,12 +23,18 @@ Mac files with their three forks (I count Finder Info as a fork) produce up to t
 
 Archives (including disk images) must unpack into a directory, which must not exist initially.
 
+UPDATE 2026-12-18.
+Dusting this thing off because I really do want map and graphics sizes for Bandit and Master Zen.
+I think we can leave off HFS, StuffIt, and CompactPro. hfsutils and unar take care of those for us.
+But we do need unpacking resource files, and I want to convert individual resources too, especially PICT.
+As I recall, PICT contains drawing commands kind of like SVG or PDF. We'll only be concerned with bitmap commands.
+
 ## TODO
 
 If StuffIt starts looking too painful, there is `unar`, which seems to work for them.
 And `resource_dasm` for resource forks (and so much more!) tho I haven't gotten it working yet.
 
-- [ ] !!! Something is badly broken, probably CompactPro. The Master Zen songs I decoded there are wrong. `unar` decodes them correctly.
+- [x] !!! Something is badly broken, probably CompactPro. The Master Zen songs I decoded there are wrong. `unar` decodes them correctly.
 
 - [x] compactpro decode
 - - [x] Multiple blocks.

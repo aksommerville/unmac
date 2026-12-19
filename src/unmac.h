@@ -71,22 +71,15 @@ int unmac_format_from_ostype(const char *ostype/*4*/);
 int unmac_format_from_path(const char *path,int pathc);
 int unmac_format_from_content(const void *src,int srcc);
 
-#if 0 /*XXX */
-/* Uniform conveniences for all conversions.
- * On success, these return >0 and produce a new file at (*dst).
- * In noop and error cases, these are allowed to leave a dummy object in (*dst), caller should delete it.
- */
-int binhex_decode_file(struct file **dst,struct file *src);
-int macbinary_decode_file(struct file **dst,struct file *src);
-int compactpro_decode_file(struct file **dst,struct file *src);
-int stuffit_decode_file(struct file **dst,struct file *src);
-int diskimage_decode_file(struct file **dst,struct file *src);
+void unmac_dump_hex(const void *src,int srcc,const char *comment);
 
-int binhex_encode_file(struct file **dst,struct file *src);
-int macbinary_encode_file(struct file **dst,struct file *src);
-int compactpro_encode_file(struct file **dst,struct file *src);
-int stuffit_encode_file(struct file **dst,struct file *src);
-int diskimage_encode_file(struct file **dst,struct file *src);
-#endif
+/* OSType aka ResType is four ASCII characters.
+ * We tolerate four of anything.
+ * When repr'd, we use URL escaping for any byte that isn't a letter, digit, or underscore.
+ */
+int unmac_repr_ostype(char *dst,int dsta,const void *src);
+int unmac_eval_ostype(void *dst,const char *src,int srcc);
+
+int unmac_sanitize_file_name(char *dst,int dsta,const char *src,int srcc);
 
 #endif
