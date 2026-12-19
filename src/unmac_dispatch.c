@@ -81,44 +81,97 @@ int unmac_format_from_ostype(const char *ostype) {
 int unmac_format_from_path(const char *path,int pathc) {
   if (!path) return FORMAT_EMPTY;
   if (pathc<0) { pathc=0; while (path[pathc]) pathc++; }
-  const char *presfx=0;
-  int sfxc=0,pathp=0;
+  
+  /* Find and normalize the suffix.
+   * Also split out basename and parent dir.
+   */
+  const char *presfx=0,*dir=0,*base=path;
+  int sfxc=0,pathp=0,dirc=0,basec=0;
   for (;pathp<pathc;pathp++) {
     if (path[pathp]=='/') {
       presfx=0;
       sfxc=0;
+      dir=base;
+      dirc=basec;
+      base=path+pathp+1;
+      basec=0;
     } else if (path[pathp]=='.') {
       presfx=path+pathp+1;
       sfxc=0;
+      basec++;
     } else if (presfx) {
       sfxc++;
+      basec++;
+    } else {
+      basec++;
     }
   }
-  if (sfxc<1) return FORMAT_EMPTY;
+  
+  /* If the basename starts with a digit, we might be looking at resources in an extracted directory.
+   * Consider the immediate parent's basename, against known resource types.
+   */
+  if (dirc&&basec&&(base[0]>='0')&&(base[0]<='9')) {
+    #define _(str,tag) if ((dirc==sizeof(str)-1)&&!memcmp(dir,str,dirc)) return FORMAT_##tag;
+    _("PICT",PICT)
+    _("ICON",ICON)
+    _("cicn",cicn)
+    _("ics4",ics4)
+    _("ics8",ics8)
+    _("icl4",icl4)
+    _("icl8",icl8)
+    _("ICN%23",ICN) _("ICN#",ICN)
+    _("ics%23",ics) _("ics#",ics)
+    _("icns",icns)
+    _("CURS",CURS)
+    _("PAT%20",PAT) _("PAT ",PAT) _("PAT",PAT)
+    _("PAT%23",PAT_) _("PAT#",PAT_)
+    _("POST",POST)
+    _("SICN",SICN)
+    _("crsr",crsr)
+    _("ppat",ppat)
+    _("snd%20",snd) _("snd ",snd) _("snd",snd)
+    _("FOND",FOND)
+    _("FONT",FONT)
+    _("NFNT",NFNT)
+    _("clut",clut)
+    _("pltt",pltt)
+    _("movv",movv)
+    _("sfnt",sfnt)
+    _("STR%20",STR) _("STR ",STR) _("STR",STR)
+    _("STR%23",STR_) _("STR#",STR_)
+    _("styl",styl)
+    _("wstr",wstr)
+    #undef _
+  }
+  
+  /* If we have a suffix, normalize it and check against known ones.
+   */
   char sfx[16];
-  if (sfxc>sizeof(sfx)) return FORMAT_EMPTY;
-  int i=sfxc;
-  while (i-->0) {
-    if ((presfx[i]>='A')&&(presfx[i]<='Z')) sfx[i]=presfx[i]+0x20;
-    else sfx[i]=presfx[i];
+  if ((sfxc>0)&&(sfxc<=sizeof(sfx))) {
+    int i=sfxc;
+    while (i-->0) {
+      if ((presfx[i]>='A')&&(presfx[i]<='Z')) sfx[i]=presfx[i]+0x20;
+      else sfx[i]=presfx[i];
+    }
+    switch (sfxc) {
+      case 1: switch (sfx[0]) {
+        } break;
+      case 2: {
+        } break;
+      case 3: {
+          if (!memcmp(sfx,"bin",3)) return FORMAT_MACBINARY;
+          if (!memcmp(sfx,"hqx",3)) return FORMAT_BINHEX;
+          if (!memcmp(sfx,"sit",3)) return FORMAT_STUFFIT;
+          if (!memcmp(sfx,"cpt",3)) return FORMAT_COMPACTPRO;
+          if (!memcmp(sfx,"res",3)) return FORMAT_RESOURCES;
+          if (!memcmp(sfx,"txt",3)) return FORMAT_TEXT;
+        } break;
+      case 4: {
+          if (!memcmp(sfx,"rsrc",4)) return FORMAT_RESOURCES;
+        } break;
+    }
   }
-  switch (sfxc) {
-    case 1: switch (sfx[0]) {
-      } break;
-    case 2: {
-      } break;
-    case 3: {
-        if (!memcmp(sfx,"bin",3)) return FORMAT_MACBINARY;
-        if (!memcmp(sfx,"hqx",3)) return FORMAT_BINHEX;
-        if (!memcmp(sfx,"sit",3)) return FORMAT_STUFFIT;
-        if (!memcmp(sfx,"cpt",3)) return FORMAT_COMPACTPRO;
-        if (!memcmp(sfx,"res",3)) return FORMAT_RESOURCES;
-        if (!memcmp(sfx,"txt",3)) return FORMAT_TEXT;
-      } break;
-    case 4: {
-        if (!memcmp(sfx,"rsrc",4)) return FORMAT_RESOURCES;
-      } break;
-  }
+  
   return FORMAT_EMPTY;
 }
 

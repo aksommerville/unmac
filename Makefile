@@ -5,7 +5,7 @@ PRECMD=echo "  $@" ; mkdir -p $(@D) ;
 
 CC:=gcc -c -MMD -O3 -Isrc -Werror -Wimplicit
 LD:=gcc
-LDPOST:=
+LDPOST:=-lz
 
 CFILES:=$(shell find src -name '*.c')
 OFILES:=$(patsubst src/%.c,mid/%.o,$(CFILES))

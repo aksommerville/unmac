@@ -12,9 +12,11 @@ static int unmac_main_help() {
     "\n"
     "COMMAND:\n"
     "  help           Print this message.\n"
+    "  unpack         Decode or expand archives.\n"
+    "  convert        Opinionated conversion from Mac res formats to something modern. File or directory.\n"
+    "TODO:\n"
     "  describe       One-line description of INPUT.\n"
     "  list           Detail content of an archive or wrapper.\n"
-    "  unpack         Decode or expand archives.\n"
     "  binhex         Wrap INPUT in BinHex 4.\n"
     "  macbinary      Wrap INPUT in MacBinary 3.\n"
     "  compactpro     Generate a CompactPro archive from INPUT.\n"
@@ -176,6 +178,7 @@ int main(int argc,char **argv) {
   else _(compactpro)
   else _(stuffit)
   else _(hfs)
+  else _(convert)
   else {
     fprintf(stderr,"%s: Unknown command '%s'. Try '--help'.\n",g.exename,g.command);
     return 1;

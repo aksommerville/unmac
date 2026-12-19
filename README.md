@@ -52,7 +52,7 @@ And `resource_dasm` for resource forks (and so much more!) tho I haven't gotten 
 - [ ] hfs encode
 
 - [ ] At a high level, sanitize file names before creating files.
-- [ ] Helper to pack and unpack resource forks.
+- [x] Helper to pack and unpack resource forks.
 - [ ] Converting PICT? Maybe only if they're composed only of CopyBits commands.
 - [ ] The other image types should be a snap: ICON, cicn...
 - [ ] Would be really cool to extract assets from HyperCard stacks. That might be too much.
