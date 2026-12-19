@@ -18,15 +18,15 @@ static int unmac_convert_file(const char *dstpath,const char *srcpath) {
   const char *sfx=0;
   struct sr_encoder cvt={0};
   switch (format) {
-    case FORMAT_PICT: err=unmac_png_from_pict(&cvt,srcfile->data,srcfile->datac); sfx=".png"; break;
-    case FORMAT_ICON: err=unmac_png_from_icon(&cvt,srcfile->data,srcfile->datac,32,1,0); sfx=".png"; break;
+    case FORMAT_PICT: err=unmac_png_from_pict(&cvt,srcfile->data,srcfile->datac,srcpath); sfx=".png"; break;
+    case FORMAT_ICON: err=unmac_png_from_icon(&cvt,srcfile->data,srcfile->datac,32,1,0,srcpath); sfx=".png"; break;
     case FORMAT_cicn: break;//TODO
-    case FORMAT_ics4: err=unmac_png_from_icon(&cvt,srcfile->data,srcfile->datac,16,4,0); sfx=".png"; break;
-    case FORMAT_ics8: err=unmac_png_from_icon(&cvt,srcfile->data,srcfile->datac,16,8,0); sfx=".png"; break;
-    case FORMAT_icl4: err=unmac_png_from_icon(&cvt,srcfile->data,srcfile->datac,32,4,0); sfx=".png"; break;
-    case FORMAT_icl8: err=unmac_png_from_icon(&cvt,srcfile->data,srcfile->datac,32,8,0); sfx=".png"; break;
-    case FORMAT_ICN: err=unmac_png_from_icon(&cvt,srcfile->data,srcfile->datac,32,1,1); sfx=".png"; break;
-    case FORMAT_ics: err=unmac_png_from_icon(&cvt,srcfile->data,srcfile->datac,16,1,1); sfx=".png"; break;
+    case FORMAT_ics4: err=unmac_png_from_icon(&cvt,srcfile->data,srcfile->datac,16,4,0,srcpath); sfx=".png"; break;
+    case FORMAT_ics8: err=unmac_png_from_icon(&cvt,srcfile->data,srcfile->datac,16,8,0,srcpath); sfx=".png"; break;
+    case FORMAT_icl4: err=unmac_png_from_icon(&cvt,srcfile->data,srcfile->datac,32,4,0,srcpath); sfx=".png"; break;
+    case FORMAT_icl8: err=unmac_png_from_icon(&cvt,srcfile->data,srcfile->datac,32,8,0,srcpath); sfx=".png"; break;
+    case FORMAT_ICN: err=unmac_png_from_icon(&cvt,srcfile->data,srcfile->datac,32,1,1,srcpath); sfx=".png"; break;
+    case FORMAT_ics: err=unmac_png_from_icon(&cvt,srcfile->data,srcfile->datac,16,1,1,srcpath); sfx=".png"; break;
     case FORMAT_icns: break;//TODO
     case FORMAT_CURS: break;//TODO
     case FORMAT_PAT: break;//TODO

@@ -115,7 +115,7 @@ int unmac_eval_ostype(void *dst,const char *src,int srcc);
 
 int unmac_sanitize_file_name(char *dst,int dsta,const char *src,int srcc);
 
-int unmac_png_from_pict(struct sr_encoder *dst,const void *src,int srcc);
-int unmac_png_from_icon(struct sr_encoder *dst,const void *src,int srcc,int w,int pixelsize,int mask);
+int unmac_png_from_pict(struct sr_encoder *dst,const void *src,int srcc,const char *refname);
+int unmac_png_from_icon(struct sr_encoder *dst,const void *src,int srcc,int w,int pixelsize,int mask,const char *refname);
 
 #endif
