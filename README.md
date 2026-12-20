@@ -60,6 +60,7 @@ And `resource_dasm` for resource forks (and so much more!) tho I haven't gotten 
 - [ ] Finish PICT conversion. Three packing cases are unimplemented because I don't have test images.
 - [ ] PICT: We're not handling mismatched bounds correctly. Visible in a few bandit-exe images, where we get some excess on the right shoulder.
 - [ ] cicn: These are probably the same as PICT CopyBits commands, ie PixMap.
+- [ ] Lots of PICT errors from Zen, eg: unpacked/zen-sprites/PICT/141:ERROR: 2186/4362 Unknown PICT opcode 0xe400.
 
 - [x] 20060613-games: All StuffIt, and lots of promising archives. ...ha ha wow, a bunch I didn't even remember
 - [x] ANDYGAMES05/Release12_25_05.sit.hqx
