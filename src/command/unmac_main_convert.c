@@ -18,29 +18,24 @@ static int unmac_convert_file(const char *dstpath,const char *srcpath) {
   const char *sfx=0;
   struct sr_encoder cvt={0};
   switch (format) {
+  
+    // PICT is its own thing.
     case FORMAT_PICT: err=unmac_png_from_pict(&cvt,srcfile->data,srcfile->datac,srcpath); sfx=".png"; break;
-    case FORMAT_ICON: err=unmac_png_from_icon(&cvt,srcfile->data,srcfile->datac,32,1,0,srcpath); sfx=".png"; break;
-    case FORMAT_cicn: break;//TODO This should work, but is currently defeating me: err=unmac_png_from_cicn(&cvt,srcfile->data,srcfile->datac,srcpath); sfx=".png"; break;
-    case FORMAT_ics4: err=unmac_png_from_icon(&cvt,srcfile->data,srcfile->datac,16,4,0,srcpath); sfx=".png"; break;
-    case FORMAT_ics8: err=unmac_png_from_icon(&cvt,srcfile->data,srcfile->datac,16,8,0,srcpath); sfx=".png"; break;
-    case FORMAT_icl4: err=unmac_png_from_icon(&cvt,srcfile->data,srcfile->datac,32,4,0,srcpath); sfx=".png"; break;
-    case FORMAT_icl8: err=unmac_png_from_icon(&cvt,srcfile->data,srcfile->datac,32,8,0,srcpath); sfx=".png"; break;
-    case FORMAT_ICN: err=unmac_png_from_icon(&cvt,srcfile->data,srcfile->datac,32,1,1,srcpath); sfx=".png"; break;
-    case FORMAT_ics: err=unmac_png_from_icon(&cvt,srcfile->data,srcfile->datac,16,1,1,srcpath); sfx=".png"; break;
-    case FORMAT_icns: break;//TODO
-    case FORMAT_CURS: break;//TODO
-    case FORMAT_PAT: break;//TODO
-    case FORMAT_PAT_: break;//TODO
-    case FORMAT_POST: break;//TODO
-    case FORMAT_SICN: break;//TODO
-    case FORMAT_crsr: break;//TODO
-    case FORMAT_ppat: break;//TODO
+    
+    // Other graphics resources all go thru the "pixmap" unit.
+    case FORMAT_ICON: case FORMAT_ics4: case FORMAT_ics8: case FORMAT_icl4: case FORMAT_icl8:
+    case FORMAT_ICN: case FORMAT_ics: case FORMAT_icns: case FORMAT_cicn: case FORMAT_SICN:
+    case FORMAT_CURS: case FORMAT_crsr:
+    case FORMAT_ppat: case FORMAT_PAT: case FORMAT_PAT_: 
+    case FORMAT_clut: case FORMAT_pltt: {
+        err=unmac_png_from_icon(&cvt,srcfile->data,srcfile->datac,srcpath,format);
+        sfx=".png";
+      } break;
+      
     case FORMAT_snd: break;//TODO
     case FORMAT_FOND: break;//TODO
     case FORMAT_FONT: break;//TODO
     case FORMAT_NFNT: break;//TODO
-    case FORMAT_clut: break;//TODO
-    case FORMAT_pltt: break;//TODO
     case FORMAT_movv: break;//TODO
     case FORMAT_sfnt: break;//TODO
     case FORMAT_TMPL: err=unmac_decode_tmpl(&cvt,srcfile->data,srcfile->datac,srcpath); sfx=".retmpl"; break;

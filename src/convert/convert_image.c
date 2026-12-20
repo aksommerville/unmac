@@ -2,6 +2,23 @@
 #include "png/png.h"
 #include "mac/pict.h"
 
+/* PNG from PICT.
+ */
+ 
+int unmac_png_from_pict(struct sr_encoder *dst,const void *src,int srcc,const char *refname) {
+  fprintf(stderr,"TODO %s %s:%d %s\n",__func__,__FILE__,__LINE__,refname);
+  return -2;
+}
+
+/* PNG from various icon resources.
+ */
+ 
+int unmac_png_from_icon(struct sr_encoder *dst,const void *src,int srcc,const char *refname,int format) {
+  fprintf(stderr,"TODO %s %s:%d %s\n",__func__,__FILE__,__LINE__,refname);
+  return -2;
+}
+
+#if 0 /* XXX old regime, before "pixmap" unit. Works, but I'm moving some responsibilities around. */
 #define RD16(v) ((((uint8_t*)(v))[0]<<8)|((uint8_t*)(v))[1])
 #define RD32(v) ((((uint8_t*)(v))[0]<<24)|(((uint8_t*)(v))[1]<<16)|(((uint8_t*)(v))[2]<<8)|((uint8_t*)(v))[3])
 
@@ -363,3 +380,4 @@ int unmac_png_from_icon(struct sr_encoder *dst,const void *src,int srcc,int w,in
   png_image_del(image);
   return err;
 }
+#endif
