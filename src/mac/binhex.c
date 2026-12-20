@@ -51,6 +51,16 @@ int binhex_finfo_to_macbinary(void *dst,int dsta,const struct binhex_finfo *finf
   memcpy(DST+dstc,finfo->creator,4);
   dstc+=4;
   DST[dstc++]=finfo->flags;
+  memset(DST+dstc,0,9);
+  dstc+=9;
+  DST[dstc++]=finfo->datac>>24;
+  DST[dstc++]=finfo->datac>>16;
+  DST[dstc++]=finfo->datac>>8;
+  DST[dstc++]=finfo->datac;
+  DST[dstc++]=finfo->resc>>24;
+  DST[dstc++]=finfo->resc>>16;
+  DST[dstc++]=finfo->resc>>8;
+  DST[dstc++]=finfo->resc;
   memset(DST+dstc,0,128-dstc);
   return 128;
 }
