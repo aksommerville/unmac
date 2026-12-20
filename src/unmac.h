@@ -3,12 +3,9 @@
 
 #include "util/fs.h"
 #include "util/serial.h"
-#include "util/file.h"
+//#include "util/file.h"
 #include "mac/binhex.h"
 #include "mac/macbinary.h"
-#include "mac/stuffit.h"
-#include "mac/compactpro.h"
-#include "mac/hfs.h"
 #include "mac/res.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -25,23 +22,18 @@ extern struct unmac {
   const char *command;
   const char *dstpath;
   const char *srcpath;
+  const char *dstfmt;
+  const char *srcfmt;
   struct option {
     const char *k,*v;
     int kc,vc;
   } optv[OPTV_LIMIT];
   int optc;
-  int forks_data,forks_res,forks_finfo; // --forks
   
 } g;
 
 int unmac_main_describe();
 int unmac_main_list();
-int unmac_main_unpack();
-int unmac_main_binhex();
-int unmac_main_macbinary();
-int unmac_main_compactpro();
-int unmac_main_stuffit();
-int unmac_main_hfs();
 int unmac_main_convert();
 
 /* Returns some suffix of (path), forced to lowercase, starting with a dot or empty.
@@ -51,9 +43,11 @@ int unmac_main_convert();
 int unmac_normalize_suffix(char *dst,int dsta,const char *path,int pathc);
 
 /* Use all available clues to guess what kind of thing this file is.
- * I don't think we need to get super involved in format detection, beyond the archives and such that we know how to process.
+ * (hint) is taken literally if known.
+ * Then a suffix from (path), then if (path) looks like an extracted resource fork, use that.
+ * Content is examined only as the last resort.
  */
-int unmac_guess_format(struct file *file);
+int unmac_guess_format(const char *path,const void *src,int srcc,const char *hint);
 #define FORMAT_EMPTY        0 /* Regular or Mac file, no data. And type not otherwise determinable. */
 #define FORMAT_DIRECTORY    1 /* Directory. */
 #define FORMAT_BINARY       2 /* Data fork only, format unknown and doesn't look like text. */
@@ -64,6 +58,9 @@ int unmac_guess_format(struct file *file);
 #define FORMAT_COMPACTPRO   7
 #define FORMAT_STUFFIT      8
 #define FORMAT_HFS          9
+#define FORMAT_DATAFORK    10
+#define FORMAT_FINFO       11
+#define FORMAT_MODERN      12 /* Hint as an output format, that we want opinionated conversion to modern formats. */
 // Graphics resources:
 #define FORMAT_PICT        20
 #define FORMAT_ICON        21 /* 32x32 no mask */
@@ -98,10 +95,11 @@ int unmac_guess_format(struct file *file);
 #define FORMAT_styl        62 /* Styled text */
 #define FORMAT_wstr        63 /* String, 16-bit length */
 
-/* 0 (FORMAT_EMPTY) for unknown ostype or path.
+/* 0 (FORMAT_EMPTY) for unknown ostype, hint, or path.
  * From content, we only call it EMPTY if it really is; BINARY is the usual fallback.
  */
 int unmac_format_from_ostype(const char *ostype/*4*/);
+int unmac_format_from_hint(const char *hint);
 int unmac_format_from_path(const char *path,int pathc);
 int unmac_format_from_content(const void *src,int srcc);
 
@@ -115,6 +113,7 @@ int unmac_repr_ostype(char *dst,int dsta,const void *src);
 int unmac_eval_ostype(void *dst,const char *src,int srcc);
 
 int unmac_sanitize_file_name(char *dst,int dsta,const char *src,int srcc);
+int unmac_sanitize_string_in_place(char *v,int c,int limit); // => (c), unless the input was negative. We won't change length. (limit) as a safety convenience.
 
 int unmac_png_from_pict(struct sr_encoder *dst,const void *src,int srcc,const char *refname);
 int unmac_png_from_icon(struct sr_encoder *dst,const void *src,int srcc,const char *refname,int format);

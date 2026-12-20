@@ -7,20 +7,21 @@ static int unmac_convert_directory(const char *dstpath,const char *srcpath);
  
 static int unmac_convert_file(const char *dstpath,const char *srcpath) {
 
-  struct file *srcfile=file_new_read(srcpath,-1);
-  if (!srcfile) {
+  void *serial=0;
+  int serialc=file_read(&serial,srcpath);
+  if (serialc<0) {
     fprintf(stderr,"%s: Failed to read file.\n",srcpath);
     return -2;
   }
   
-  int format=unmac_guess_format(srcfile);
+  int format=unmac_guess_format(srcpath,serial,serialc,g.srcfmt);
   int err=0;
   const char *sfx=0;
   struct sr_encoder cvt={0};
   switch (format) {
   
     // PICT is its own thing.
-    case FORMAT_PICT: err=unmac_png_from_pict(&cvt,srcfile->data,srcfile->datac,srcpath); sfx=".png"; break;
+    case FORMAT_PICT: err=unmac_png_from_pict(&cvt,serial,serialc,srcpath); sfx=".png"; break;
     
     // Other graphics resources all go thru the "pixmap" unit.
     case FORMAT_ICON: case FORMAT_ics4: case FORMAT_ics8: case FORMAT_icl4: case FORMAT_icl8:
@@ -28,7 +29,7 @@ static int unmac_convert_file(const char *dstpath,const char *srcpath) {
     case FORMAT_CURS: case FORMAT_crsr:
     case FORMAT_ppat: case FORMAT_PAT: case FORMAT_PAT_: 
     case FORMAT_clut: case FORMAT_pltt: {
-        err=unmac_png_from_icon(&cvt,srcfile->data,srcfile->datac,srcpath,format);
+        err=unmac_png_from_icon(&cvt,serial,serialc,srcpath,format);
         sfx=".png";
       } break;
       
@@ -38,7 +39,7 @@ static int unmac_convert_file(const char *dstpath,const char *srcpath) {
     case FORMAT_NFNT: break;//TODO
     case FORMAT_movv: break;//TODO
     case FORMAT_sfnt: break;//TODO
-    case FORMAT_TMPL: err=unmac_decode_tmpl(&cvt,srcfile->data,srcfile->datac,srcpath); sfx=".retmpl"; break;
+    case FORMAT_TMPL: err=unmac_decode_tmpl(&cvt,serial,serialc,srcpath); sfx=".retmpl"; break;
     case FORMAT_STR: break;//TODO
     case FORMAT_STR_: break;//TODO
     case FORMAT_styl: break;//TODO
@@ -52,8 +53,8 @@ static int unmac_convert_file(const char *dstpath,const char *srcpath) {
   }
   
   char extrapath[1024];
-  const void *towrite=srcfile->data;
-  int towritec=srcfile->datac;
+  const void *towrite=serial;
+  int towritec=serialc;
   if (cvt.c) {
     towrite=cvt.v;
     towritec=cvt.c;
@@ -61,7 +62,7 @@ static int unmac_convert_file(const char *dstpath,const char *srcpath) {
       int extrapathc=snprintf(extrapath,sizeof(extrapath),"%s%s",dstpath,sfx);
       if ((extrapathc<1)||(extrapathc>=sizeof(extrapath))) {
         sr_encoder_cleanup(&cvt);
-        file_del(srcfile);
+        free(serial);
         return -1;
       }
       dstpath=extrapath;
@@ -70,11 +71,11 @@ static int unmac_convert_file(const char *dstpath,const char *srcpath) {
   
   if (file_write(dstpath,towrite,towritec)<0) {
     fprintf(stderr,"%s: Failed to write %d-byte file.\n",dstpath,towritec);
-    file_del(srcfile);
+    free(serial);
     sr_encoder_cleanup(&cvt);
     return -2;
   }
-  file_del(srcfile);
+  free(serial);
   sr_encoder_cleanup(&cvt);
   return 0;
 }

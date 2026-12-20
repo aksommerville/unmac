@@ -1,70 +1,112 @@
 #include "unmac.h"
 #include <sys/stat.h>
 
+/* Digest of a resource fork.
+ */
+ 
+struct unmac_res_digest {
+  int resc;
+  int typec;
+  char pvtype[4];
+};
+
+static int unmac_cb_res_digest(const void *type,uint16_t rid,const void *v,int c,const char *name,int namec,uint8_t attr,void *userdata) {
+  struct unmac_res_digest *digest=userdata;
+  digest->resc++;
+  // Types are naturally grouped before reporting, so we only need to look for changes of type.
+  if (memcmp(type,digest->pvtype,4)) {
+    memcpy(digest->pvtype,type,4);
+    digest->typec++;
+  }
+  return 0;
+}
+
 /* Describe regular file.
  */
  
 static int unmac_describe_file(const char *path) {
-  struct file *file=file_new_read(path,-1);
-  if (!file) {
+
+  void *serial=0;
+  int serialc=file_read(&serial,path);
+  if (serialc<0) {
     fprintf(stderr,"%s: Failed to read file.\n",path);
     return -2;
   }
   
-  int format=unmac_guess_format(file);
+  int format=unmac_guess_format(path,serial,serialc,0);
   switch (format) {
     
     case FORMAT_EMPTY: {
         fprintf(stdout,"%s: Empty\n",path);
       } break;
       
-    case FORMAT_DIRECTORY: { // Really shouldn't happen; we checked for directories earlier.
-        fprintf(stdout,"%s: Directory?\n",path);
-      } break;
-      
     case FORMAT_BINARY: {
-        fprintf(stdout,"%s: %d bytes binary.\n",path,file->datac);
+        fprintf(stdout,"%s: %d bytes binary.\n",path,serialc);
       } break;
       
     case FORMAT_TEXT: {
-        fprintf(stdout,"%s: %d bytes text.\n",path,file->datac);
+        fprintf(stdout,"%s: %d bytes text.\n",path,serialc);
       } break;
       
     case FORMAT_RESOURCES: {
-        //TODO Gather a summary like count of resources.
-        fprintf(stdout,"%s: Resources.\n",path);
+        struct resfork *resfork=resfork_new_borrow(serial,serialc);
+        if (resfork) {
+          struct unmac_res_digest digest={0};
+          resfork_for_each(resfork,unmac_cb_res_digest,&digest);
+          resfork_del(resfork);
+          fprintf(stdout,"%s: Resources, %d bytes total. %d resources of %d distinct types.\n",path,serialc,digest.resc,digest.typec);
+        } else {
+          fprintf(stdout,"%s: Resources, %d bytes total. Failed to decode.\n",path,serialc);
+        }
       } break;
       
     case FORMAT_BINHEX: {
-        //TODO Grab some facts about the inner file.
-        fprintf(stdout,"%s: BinHex.\n",path);
+        struct binhex_finfo finfo={0};
+        if (binhex_decode(0,0,&finfo,serial,serialc,path)>=0) {
+          unmac_sanitize_string_in_place(finfo.type,4,4);
+          unmac_sanitize_string_in_place(finfo.creator,4,4);
+          finfo.namec=unmac_sanitize_string_in_place(finfo.name,finfo.namec,sizeof(finfo.name));
+          fprintf(stderr,
+            "%s: %d bytes BinHex. flags=0x%04x type='%.4s' creator='%.4s' name='%.*s' data=%d res=%d\n",
+            path,serialc,finfo.flags,finfo.type,finfo.creator,finfo.namec,finfo.name,finfo.datac,finfo.resc
+          );
+        } else {
+          fprintf(stdout,"%s: %d bytes alleged BinHex, but decode failed.\n",path,serialc);
+        }
       } break;
       
     case FORMAT_MACBINARY: {
-        //TODO Grab some facts about the inner file.
-        fprintf(stdout,"%s: MacBinary.\n",path);
+        struct macbinary_finfo finfo={0};
+        if ((serialc>=128)&&(macbinary_finfo_decode(&finfo,serial,128)>=0)) {
+          unmac_sanitize_string_in_place(finfo.type,4,4);
+          unmac_sanitize_string_in_place(finfo.creator,4,4);
+          finfo.namec=unmac_sanitize_string_in_place(finfo.name,finfo.namec,sizeof(finfo.name));
+          fprintf(stderr,
+            "%s: %d bytes MacBinary. flags=0x%04x type='%.4s' creator='%.4s' name='%.*s' data=%d res=%d\n",
+            path,serialc,finfo.flags,finfo.type,finfo.creator,finfo.namec,finfo.name,finfo.datac,finfo.resc
+          );
+        } else {
+          fprintf(stdout,"%s: %d bytes alleged MacBinary, but decode failed.\n",path,serialc);
+        }
       } break;
       
     case FORMAT_COMPACTPRO: {
-        //TODO Grab some facts about the inner file.
-        fprintf(stdout,"%s: CompactPro.\n",path);
+        fprintf(stdout,"%s: CompactPro. Use 'unar' to extract; unmac won't be doing that.\n",path);
       } break;
       
     case FORMAT_STUFFIT: {
-        //TODO Grab some facts about the inner file.
-        fprintf(stdout,"%s: StuffIt.\n",path);
+        fprintf(stdout,"%s: StuffIt. Use 'unar' to extract; unmac won't be doing that.\n",path);
       } break;
       
     case FORMAT_HFS: {
-        //TODO Count of files etc.
-        fprintf(stdout,"%s: HFS disk image.\n",path);
+        fprintf(stdout,"%s: HFS disk image. Use 'hfsutils' to extract; unmac won't be doing that.\n",path);
       } break;
       
     default: {
         fprintf(stdout,"%s: Unknown format.\n",path);
       }
   }
-  file_del(file);
+  free(serial);
   return 0;
 }
 

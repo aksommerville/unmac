@@ -40,4 +40,5 @@ cvtall:$(EXE); \
 
 # "make test" is transient; whatever I'm working on at the moment.
 # This iteration requires mid/data first, so "make cvtall" once in advance.
-test:$(EXE);rm -f out/data/bandit-exe-icl4-128* && $(EXE) convert -oout/data/bandit-exe-icl4-128 mid/data/bandit-exe/icl4/128 && xdg-open out/data/bandit-exe-icl4-128.png
+#test:$(EXE);rm -f out/data/bandit-exe-icl4-128* && $(EXE) convert -oout/data/bandit-exe-icl4-128 mid/data/bandit-exe/icl4/128 && xdg-open out/data/bandit-exe-icl4-128.png
+test:$(EXE);$(EXE) describe test-data/bandit-exe.rsrc

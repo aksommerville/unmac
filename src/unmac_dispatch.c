@@ -1,9 +1,4 @@
 #include "unmac.h"
-#include "mac/binhex.h"
-#include "mac/macbinary.h"
-#include "mac/compactpro.h"
-#include "mac/stuffit.h"
-#include "mac/hfs.h"
 
 /* Normalize suffix.
  */
@@ -34,34 +29,26 @@ int unmac_normalize_suffix(char *dst,int dsta,const char *path,int pathc) {
 /* Guess format of file object.
  */
  
-int unmac_guess_format(struct file *file) {
-  if (!file) return FORMAT_EMPTY;
-  if (file->mode=='d') return FORMAT_DIRECTORY;
-  
-  /* Mac files might have the 4-character type from finfo.
-   * If so, that's exactly what we want.
+int unmac_guess_format(const char *path,const void *src,int srcc,const char *hint) {
+
+  /* First, if there's a hint and we recognize it, that's the answer.
+   * So users can always override our selection.
    */
-  if (file->mode=='m') {
-    if (file->finfoc>0) {
-      struct macbinary_finfo finfo={0};
-      if (macbinary_finfo_decode(&finfo,file->finfo,file->finfoc)>=0) {
-        int fmt=unmac_format_from_ostype(finfo.type);
-        if (fmt!=FORMAT_EMPTY) return fmt;
-      }
-    }
-    if (file->resc) return FORMAT_RESOURCES;
+  if (hint&&hint[0]) {
+    int fmt=unmac_format_from_hint(hint);
+    if (fmt!=FORMAT_EMPTY) return fmt;
   }
   
   /* Trust suffixes before examining content.
-   * Then if there's no data, call it EMPTY.
    */
-  int fmt=unmac_format_from_path(file->path,file->pathc);
-  if (fmt!=FORMAT_EMPTY) return fmt;
-  if (!file->datac) return FORMAT_EMPTY;
+  if (path&&path[0]) {
+    int fmt=unmac_format_from_path(path,-1);
+    if (fmt!=FORMAT_EMPTY) return fmt;
+  }
   
   /* Finally, look for signatures.
    */
-  return unmac_format_from_content(file->data,file->datac);
+  return unmac_format_from_content(src,srcc);
 }
 
 /* Format for known Mac file types.
@@ -72,6 +59,50 @@ int unmac_format_from_ostype(const char *ostype) {
   if (!memcmp(ostype,"TEXT",4)) return FORMAT_TEXT;
   // "APPL" could arguably be called RESOURCES; that's true for 68k apps. PPC apps put code in the data fork and not sure if the type changed.
   //TODO MacBinary, BinHex, StuffIt, and CompactPro probably have distinct ostypes?
+  return FORMAT_EMPTY;
+}
+
+/* Format for unmac's hints.
+ */
+ 
+int unmac_format_from_hint(const char *hint) {
+  if (!hint||!hint[0]) return FORMAT_EMPTY;
+  char norm[16];
+  int c=0;
+  while (hint[0]) c++;
+  if (c>sizeof(norm)) return FORMAT_EMPTY;
+  int i=c;
+  while (i-->0) {
+    if ((hint[i]>='A')&&(hint[i]<='Z')) norm[i]=hint[i]+0x20;
+    else norm[i]=hint[i];
+  }
+  switch (c) {
+    case 9: {
+        if (!memcmp(norm,"macbinary",9)) return FORMAT_MACBINARY;
+        if (!memcmp(norm,"resources",9)) return FORMAT_RESOURCES;
+        if (!memcmp(norm,"directory",9)) return FORMAT_DIRECTORY;
+      } break;
+    case 6: {
+        if (!memcmp(norm,"binhex",6)) return FORMAT_BINHEX;
+        if (!memcmp(norm,"modern",6)) return FORMAT_MODERN;
+      } break;
+    case 5: {
+        if (!memcmp(norm,"finfo",5)) return FORMAT_FINFO;
+      } break;
+    case 4: {
+        if (!memcmp(norm,"rsrc",4)) return FORMAT_RESOURCES;
+        if (!memcmp(norm,"data",4)) return FORMAT_DATAFORK;
+      } break;
+    case 3: {
+        if (!memcmp(norm,"bin",3)) return FORMAT_MACBINARY;
+        if (!memcmp(norm,"res",3)) return FORMAT_RESOURCES;
+        if (!memcmp(norm,"dir",3)) return FORMAT_DIRECTORY;
+        if (!memcmp(norm,"hqx",3)) return FORMAT_BINHEX;
+      } break;
+    case 1: switch (norm[0]) {
+        case 'd': return FORMAT_DIRECTORY;
+      } break;
+  }
   return FORMAT_EMPTY;
 }
 

@@ -1,5 +1,7 @@
 #include "unmac.h"
 
+#if 0 /*XXX These must move into the "convert" command. */
+
 /* Unpack BinHex.
  * We may produce up to 3 files.
  */
@@ -206,3 +208,5 @@ int unmac_main_unpack() {
   file_del(srcfile);
   return err;
 }
+
+#endif

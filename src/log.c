@@ -91,3 +91,17 @@ int unmac_sanitize_file_name(char *dst,int dsta,const char *src,int srcc) {
   if (dstc<dsta) dst[dstc]=0;
   return dstc;
 }
+
+/* Sanitize string in place.
+ */
+
+int unmac_sanitize_string_in_place(char *v,int c,int limit) {
+  if (!v) return 0;
+  if (c<0) { c=0; while (v[c]&&(c<limit)) c++; }
+  else if (c>limit) c=limit;
+  int i=c;
+  for (;i-->0;v++) {
+    if ((*v<0x20)||(*v>0x7e)) *v='?';
+  }
+  return c;
+}

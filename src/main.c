@@ -12,22 +12,32 @@ static int unmac_main_help() {
     "\n"
     "COMMAND:\n"
     "  help           Print this message.\n"
-    "  unpack         Decode or expand archives.\n"
-    "  convert        Opinionated conversion from Mac res formats to something modern. File or directory.\n"
-    "TODO:\n"
+    "  convert        Convert a file from one format to another.\n"
     "  describe       One-line description of INPUT.\n"
     "  list           Detail content of an archive or wrapper.\n"
-    "  binhex         Wrap INPUT in BinHex 4.\n"
-    "  macbinary      Wrap INPUT in MacBinary 3.\n"
-    "  compactpro     Generate a CompactPro archive from INPUT.\n"
-    "  stuffit        Generate StuffIt archive from INPUT.\n"
-    "  hfs            Generate an HFS disk image from INPUT.\n"
     "\n"
-    "OPTIONS:\n"
-    "  --forks=data,res,finfo       Which forks to produce, if output is a Mac file.\n"
+    "OPTIONS for convert:\n"
+    "  --srcfmt=FORMAT    Input format. If not specified, we infer from path or content, or fail.\n"
+    "  --dstfmt=FORMAT    Output format. If not specified, we infer from path, take the obvious choice, or fail.\n"
     "\n"
-    "If INPUT.rsrc or INPUT.finfo exist, they are treated as INPUT's resource fork and metadata respectively.\n"
-    "metadata is a 128-byte MacBinary 3 header.\n"
+    "FORMAT:\n"
+    "  macbinary,bin     MacBinary.\n"
+    "  binhex,hqx        BinHex.\n"
+    "  rsrc,res          Resource fork from BinHex or MacBinary.\n"
+    "  data              Data fork from BinHex or MacBinary.\n"
+    "  finfo             128-byte File Info chunk from BinHex or MacBinary.\n"
+    "  modern            Opinionated conversion of an entire extracted resource fork.\n"
+    "  d,dir,directory   Indicate that a directory is expected.\n"
+    "\n"
+    "EXAMPLES:\n"
+    "  Extract data fork from a MacBinary archive:               unmac convert -omyfile.data myfile.bin\n"
+    "  Extract MacBinary archive to a directory with 3 children: unmac convert -omyfile.d myfile.bin\n"
+    "  Extract all resources from a resource fork:               unmac convert -omyfile.d myfile.rsrc\n"
+    "  Convert extracted resources to modern formats:            unmac convert -omyfile.cvt.d myfile.d --dstfmt=modern\n"
+    "\n"
+    "Note that StuffIt, CompactPro, and HFS are not supported.\n"
+    "Originally planned to, but they're complicated and other perfectly adequate tools exist.\n"
+    "Use `unar` for StuffIt or CompactPro, and `hfsutils` for HFS.\n"
     "\n"
   ,g.exename);
 }
@@ -66,20 +76,21 @@ static int unmac_configure_kv(const char *k,int kc,const char *v,int vc) {
     return 0;
   }
   
-  if ((kc==5)&&!memcmp(k,"forks",5)) {
-    g.forks_data=g.forks_res=g.forks_finfo=0;
-    int vp=0;
-    while (vp<vc) {
-      const char *token=v+vp;
-      int tokenc=0;
-      while ((vp<vc)&&(v[vp++]!=',')) tokenc++;
-      if (!tokenc) ;
-      else if ((tokenc==4)&&!memcmp(token,"data",4)) g.forks_data=1;
-      else if ((tokenc==3)&&!memcmp(token,"res",3)) g.forks_res=1;
-      else if ((tokenc==4)&&!memcmp(token,"rsrc",4)) g.forks_res=1;
-      else if ((tokenc==5)&&!memcmp(token,"finfo",5)) g.forks_finfo=1;
-      else fprintf(stderr,"%s: Ignoring unexpected token '%.*s' to '--forks'.\n",g.exename,tokenc,token);
+  if ((kc==6)&&!memcmp(k,"dstfmt",6)) {
+    if (g.dstfmt) {
+      fprintf(stderr,"%s: Multiple output formats.\n",g.exename);
+      return -2;
     }
+    g.dstfmt=v;
+    return 0;
+  }
+  
+  if ((kc==6)&&!memcmp(k,"srcfmt",6)) {
+    if (g.srcfmt) {
+      fprintf(stderr,"%s: Multiple input formats.\n",g.exename);
+      return -2;
+    }
+    g.srcfmt=v;
     return 0;
   }
   
@@ -98,8 +109,6 @@ static int unmac_configure_kv(const char *k,int kc,const char *v,int vc) {
  
 static int unmac_configure(int argc,char **argv) {
 
-  g.forks_data=g.forks_res=g.forks_finfo=1;
-  
   if ((argc>=1)&&argv&&argv[0]&&argv[0][0]) g.exename=argv[0];
   else g.exename="unmac";
   
@@ -172,12 +181,6 @@ int main(int argc,char **argv) {
        _(help)
   else _(describe)
   else _(list)
-  else _(unpack)
-  else _(binhex)
-  else _(macbinary)
-  else _(compactpro)
-  else _(stuffit)
-  else _(hfs)
   else _(convert)
   else {
     fprintf(stderr,"%s: Unknown command '%s'. Try '--help'.\n",g.exename,g.command);
