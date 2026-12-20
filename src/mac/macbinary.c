@@ -1,3 +1,4 @@
+#include "unmac.h"
 #include "macbinary.h"
 #include "crc.h"
 #include "util/serial.h"
@@ -117,7 +118,7 @@ int macbinary_decode(
    * It's OK if (src) has a tail.
    */
   int datalen=(hdr.datac+127)&~127;
-  int reslen=(hdr.datac+127)&~127;
+  int reslen=(hdr.resc+127)&~127;
   int paylen=datalen+reslen;
   if ((datalen<0)||(reslen<0)||(paylen<0)||(128>srcc-paylen)) return -1;
   

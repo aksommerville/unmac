@@ -177,9 +177,17 @@ static int pict_copybits_packed_row(struct pict_context *ctx,int dsty,const uint
  
 static int pict_copybits_packed(struct pict_context *ctx,const uint8_t *src,int srcc) {
   int srcp=0,dsty=0;
+  int longlen=(ctx->rowBytes>250);
   for (;;) {
-    if (srcp>=srcc) return pict_log(ctx,"Unterminated packed pixels dump.");
-    int rowlen=src[srcp++];
+    int rowlen;
+    if (longlen) {
+      if (srcp>srcc-2) return pict_log(ctx,"Unexpected EOF in packed pixels.");
+      rowlen=(src[srcp]<<8)|src[srcp+1];
+      srcp+=2;
+    } else {
+      if (srcp>=srcc) return pict_log(ctx,"Unexpected EOF in packed pixels.");
+      rowlen=src[srcp++];
+    }
     if (!rowlen) return srcp; // Stop at the first zero-length row.
     if (srcp>srcc-rowlen) return pict_log(ctx,"Unexpected EOF in packed pixel data.");
     if (pict_copybits_packed_row(ctx,dsty,src+srcp,rowlen)<0) return pict_log(ctx,"Failed to decode packed pixels.");
@@ -357,7 +365,7 @@ static int pict_copybits(struct pict_context *ctx,int opcode,int packed,int colo
   int pmTable=(SRC[srcp]<<24)|(SRC[srcp+1]<<16)|(SRC[srcp+2]<<8)|SRC[srcp+3]; srcp+=4;
   int pmReserved=(SRC[srcp]<<24)|(SRC[srcp+1]<<16)|(SRC[srcp+2]<<8)|SRC[srcp+3]; srcp+=4;
   ctx->rowBytes=rowBytes&0x3fff;
-  /**
+  /**/
   fprintf(stderr,"Read PixMap header, opcode 0x%02x:\n",opcode);
   fprintf(stderr,"    rowBytes: %d | 0x%04x\n",rowBytes&0x3fff,rowBytes&0xc000);
   fprintf(stderr,"      bounds: %d,%d,%d,%d (t,l,b,r)\n",boundst,boundsl,boundsb,boundsr);
@@ -417,7 +425,7 @@ static int pict_copybits(struct pict_context *ctx,int opcode,int packed,int colo
   int dstb=(SRC[srcp]<<8)|SRC[srcp+1]; srcp+=2;
   int dstr=(SRC[srcp]<<8)|SRC[srcp+1]; srcp+=2;
   int mode=(SRC[srcp]<<8)|SRC[srcp+1]; srcp+=2;
-  //fprintf(stderr,"srcRect=%d,%d,%d,%d dstRect=%d,%d,%d,%d mode=%d\n",srct,srcl,srcb,srcr,dstt,dstl,dstb,dstr,mode);
+  fprintf(stderr,"srcRect=%d,%d,%d,%d dstRect=%d,%d,%d,%d mode=%d\n",srct,srcl,srcb,srcr,dstt,dstl,dstb,dstr,mode);
   /*if ((srct!=boundst)||(srcl!=boundsl)||(dstt!=boundst)||(dstl!=boundsl)||(srcb!=boundsb)||(srcr!=boundsr)||(dstb!=boundsb)||(dstr!=boundsr)) {
     // Not sure that this needs to be fatal, but I'm also not sure how to handle it. Hopefully we find some test data that does it.
     // Got some: unpacked/bandit-exe/PICT/135:ERROR: CopyBit ranges don't match the pixmap. bounds=0,0,32,71; src=0,0,32,64; dst=0,0,32,64
@@ -566,6 +574,7 @@ static int pict_decode_inner(struct pict_context *ctx) {
     int boundsl=(ctx->src[ctx->srcp]<<8)|ctx->src[ctx->srcp+1]; ctx->srcp+=2;
     int boundsb=(ctx->src[ctx->srcp]<<8)|ctx->src[ctx->srcp+1]; ctx->srcp+=2;
     int boundsr=(ctx->src[ctx->srcp]<<8)|ctx->src[ctx->srcp+1]; ctx->srcp+=2;
+    fprintf(stderr,"%s: Dimensions per header: %d,%d,%d,%d\n",ctx->refname,boundst,boundsl,boundsb,boundsr);
   }
   
   /* Process commands assuming version 1, ie 1 byte opcode.
@@ -602,6 +611,12 @@ static int pict_decode_inner(struct pict_context *ctx) {
       break;
     }
     if (pict_decode_command(ctx,cmd,2)<0) return pict_log(ctx,"Error processing PICT command 0x%02x.",cmd);
+    /**
+    if (ctx->pixmap) {
+      fprintf(stderr,"%s:%d: We got a pixmap so stopping here whether done or not\n",__FILE__,__LINE__);//XXX Better to not do this, so we can sensibly fail when multiple.
+      break;
+    }
+    /**/
   }
   
   /* If we didn't acquire a pixmap, fail.
