@@ -32,4 +32,12 @@ cvtall:$(EXE); \
 # "make test" is transient; whatever I'm working on at the moment.
 # This iteration requires mid/data first, so "make cvtall" once in advance.
 #test:$(EXE);rm -f out/data/bandit-exe-icl4-128* && $(EXE) convert -oout/data/bandit-exe-icl4-128 mid/data/bandit-exe/icl4/128 && xdg-open out/data/bandit-exe-icl4-128.png
-test:$(EXE);$(EXE) describe test-data/bandit-exe.rsrc
+#test:$(EXE);$(EXE) describe test-data/bandit-exe.rsrc
+test:$(EXE); \
+  rm -f out/data/zen-sprites-pict-1000* && \
+  mkdir -p out/data && \
+  rm -rf mid/data/zen-sprites && \
+  mkdir -p mid/data && \
+  $(EXE) convert -omid/data/zen-sprites test-data/zen-sprites.rsrc && \
+  $(EXE) convert -oout/data/zen-sprites-pict-1000.png mid/data/zen-sprites/PICT/1000 --dstfmt=modern && \
+  xdg-open out/data/zen-sprites-pict-1000.png

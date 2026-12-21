@@ -177,7 +177,7 @@ int main(int argc,char **argv) {
     return 1;
   }
   
-  if (1) { // XXX Show the command, because I'm debugging while running from a multi-entry script.
+  if (0) { // XXX Show the command, because I'm debugging while running from a multi-entry script.
     fprintf(stderr,">> %s",g.exename);
     int i=1; for (;i<argc;i++) fprintf(stderr," %s",argv[i]);
     fprintf(stderr,"\n");

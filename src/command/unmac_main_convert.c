@@ -241,8 +241,15 @@ static int unmac_convert_file_dispatch(
   // Anything else can go to generic modernize, if requested.
   // We do not mangle the path in this a-la-carte case.
   if (dstfmt==FORMAT_MODERN) {
-    if ((err=unmac_modernize(dst,src,srcc,srcfmt,srcpath,0))>0) return 1;
-    if (sr_encode_raw(dst,src,srcc)<0) return -1;
+    err=unmac_modernize(dst,src,srcc,srcfmt,srcpath,0);
+    if (err<0) {
+      if (err!=-2) fprintf(stderr,"%s: Conversion failed.\n",srcpath);
+      return -2;
+    }
+    if (!err) { // Noop is an error, since this is the a la carte case.
+      fprintf(stderr,"%s: No supported modern format for source format %d.\n",srcpath,srcfmt);
+      return -2;
+    }
     return 1;
   }
   
