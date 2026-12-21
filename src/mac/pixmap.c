@@ -79,10 +79,17 @@ struct pixmap_decoder {
   const char *refname; // Nonzero to enable logging.
   int logged; // If nonzero, an error has been logged. Don't log another.
   struct pixmap *pixmap; // Starts null.
+  uint8_t *ctab;
+  int ctabc; // In entries. Length is n*3.
+  int rowBytes; // Stride as reported at the start.
+  uint8_t *rowbuf; // Single row in the encoded format, used transiently.
+  int pixelSize;
 };
 
 static void pixmap_decoder_cleanup(struct pixmap_decoder *decoder) {
   pixmap_del(decoder->pixmap);
+  if (decoder->ctab) free(decoder->ctab);
+  if (decoder->rowbuf) free(decoder->rowbuf);
 }
 
 /* Logging.
@@ -103,10 +110,40 @@ static int pixmap_err(struct pixmap_decoder *ctx,const char *fmt,...) {
   return -2;
 }
 
+/* Primitives for reading binary data, with error checking.
+ */
+ 
+static int pixmap_skip(struct pixmap_decoder *ctx,int c) {
+  if (c<1) return 0;
+  if (ctx->srcp>=ctx->srcc-c) return pixmap_err(ctx,"Unexpected EOF.");
+  ctx->srcp+=c;
+  return 0;
+}
+
+static int pixmap_require(struct pixmap_decoder *ctx,int c) {
+  if (c<1) return 0;
+  if (ctx->srcp>=ctx->srcc-c) return pixmap_err(ctx,"Unexpected EOF.");
+  return 0;
+}
+
+static inline int pixmap_u16(int *dst,struct pixmap_decoder *ctx) {
+  if (ctx->srcp>ctx->srcc-2) return pixmap_err(ctx,"Unexpected EOF.");
+  *dst=(ctx->src[ctx->srcp]<<8)|ctx->src[ctx->srcp+1];
+  ctx->srcp+=2;
+  return 0;
+}
+
+static inline int pixmap_u32(int *dst,struct pixmap_decoder *ctx) {
+  if (ctx->srcp>ctx->srcc-4) return pixmap_err(ctx,"Unexpected EOF.");
+  *dst=(ctx->src[ctx->srcp]<<24)|(ctx->src[ctx->srcp+1]<<16)|(ctx->src[ctx->srcp+2]<<8)|ctx->src[ctx->srcp+3];
+  ctx->srcp+=4;
+  return 0;
+}
+
 /* Expand one row of straight pixel data to RGBA.
  */
  
-static void pixmap_expand_row(uint8_t *dst,const uint8_t *src,int w,int pixelsize) {
+static void pixmap_expand_row(uint8_t *dst,const uint8_t *src,int w,int pixelsize,struct pixmap_decoder *ctx) {
   switch (pixelsize) {
     case 1: {
         uint8_t mask=0x80;
@@ -138,14 +175,22 @@ static void pixmap_expand_row(uint8_t *dst,const uint8_t *src,int w,int pixelsiz
         }
       } break;
     case 4: {
+        const uint8_t *ctab=mac_ctab_4;
+        int ctabc=16;
+        if (ctx&&ctx->ctabc) {
+          ctab=ctx->ctab;
+          ctabc=ctx->ctabc;
+        }
         int shift=4;
         int xi=w; for (;xi-->0;dst+=4) {
           int p=((*src)>>shift)&15;
-          p*=3;
-          dst[0]=mac_ctab_4[p++];
-          dst[1]=mac_ctab_4[p++];
-          dst[2]=mac_ctab_4[p++];
-          dst[3]=0xff;
+          if (p<ctabc) {
+            p*=3;
+            dst[0]=ctab[p++];
+            dst[1]=ctab[p++];
+            dst[2]=ctab[p++];
+            dst[3]=0xff;
+          }
           if (!shift) {
             shift=4;
             src++;
@@ -155,13 +200,21 @@ static void pixmap_expand_row(uint8_t *dst,const uint8_t *src,int w,int pixelsiz
         }
       } break;
     case 8: {
+        const uint8_t *ctab=mac_ctab_8;
+        int ctabc=256;
+        if (ctx&&ctx->ctabc) {
+          ctab=ctx->ctab;
+          ctabc=ctx->ctabc;
+        }
         int xi=w; for (;xi-->0;dst+=4,src++) {
           int p=*src;
-          p*=3;
-          dst[0]=mac_ctab_8[p++];
-          dst[1]=mac_ctab_8[p++];
-          dst[2]=mac_ctab_8[p++];
-          dst[3]=0xff;
+          if (p<ctabc) {
+            p*=3;
+            dst[0]=ctab[p++];
+            dst[1]=ctab[p++];
+            dst[2]=ctab[p++];
+            dst[3]=0xff;
+          }
         }
       } break;
     case 16: {
@@ -362,8 +415,279 @@ static int pixmap_decode_straight(struct pixmap_decoder *ctx,int w,int h,int pix
   int dststride=ctx->pixmap->w<<2;
   int yi=h; for (;yi-->0;dstrow+=dststride,bsrcrow+=bstride,msrcrow+=mstride) {
     if (mask) pixmap_expand_row_mask(dstrow,bsrcrow,msrcrow,w,pixelsize);
-    else pixmap_expand_row(dstrow,bsrcrow,w,pixelsize);
+    else pixmap_expand_row(dstrow,bsrcrow,w,pixelsize,ctx);
   }
+  
+  return 0;
+}
+
+/* Write one row of the image from a raw row of input.XXX
+ */
+ 
+static void pixmap_set_full_row(struct pixmap_decoder *ctx,int dsty,const uint8_t *src) {
+  if ((dsty<0)||(dsty>=ctx->pixmap->h)) return;
+  uint8_t *dst=((uint8_t*)(ctx->pixmap->v))+dsty*ctx->pixmap->w*4;
+  switch (ctx->pixelSize) {
+    case 1: {
+      } break;
+  }
+}
+
+/* Decode unpacked pixels into the pixmap.
+ * (pixmap) must exist, and we advance (srcp).
+ */
+ 
+static int pixmap_copybits_unpacked(struct pixmap_decoder *ctx) {
+  return pixmap_err(ctx,"TODO %s",__func__);//TODO
+}
+
+/* Decode packed pixels into the pixmap.
+ * (pixmap) must exist, and we advance (srcp).
+ * Wikipedia does a good job explaining the algorithm: https://en.wikipedia.org/wiki/PackBits
+ */
+ 
+static int pixmap_copybits_packed_row(struct pixmap_decoder *ctx,int dsty,const uint8_t *src,int srcc) {
+  if ((dsty<0)||(dsty>=ctx->pixmap->h)) {
+    if (ctx->refname) fprintf(stderr,"%s:WARNING: Excess pixel data.\n",ctx->refname);
+    return 0;
+  }
+  // Unpack into (rowbuf). This operation is always 8-bit. Pixels remain 1, 2, 4, or 8.
+  uint8_t *dst=ctx->rowbuf;
+  int dstx=0;
+  int srcp=0;
+  while (srcp<srcc) {
+    uint8_t lead=src[srcp++];
+    if (lead>0x80) { // Repeat the next byte.
+      if (srcp>=srcc) return pixmap_err(ctx,"Unexpected EOF.");
+      uint8_t v=src[srcp++];
+      int c=257-lead;
+      if (dstx>ctx->pixmap->w-c) c=ctx->pixmap->w-dstx;
+      dstx+=c;
+      for (;c-->0;dst++) *dst=v;
+    } else if (lead==0x80) { // Noop. Why?
+    } else { // 1+n literal bytes.
+      int c=lead+1;
+      if (srcp>srcc-c) return pixmap_err(ctx,"Unexpected EOF.");
+      int cpc=c;
+      if (dstx>ctx->pixmap->w-cpc) cpc=ctx->pixmap->w-dstx;
+      memcpy(dst,src+srcp,cpc);
+      dst+=cpc;
+      dstx+=cpc;
+      srcp+=c;
+    }
+  }
+  pixmap_expand_row(
+   ((uint8_t*)(ctx->pixmap->v))+dsty*ctx->pixmap->w*4,
+   ctx->rowbuf,
+   ctx->pixmap->w,
+   ctx->pixelSize,
+   ctx
+ );
+  return 0;
+}
+ 
+static int pixmap_copybits_packed(struct pixmap_decoder *ctx) {
+  int dsty=0,err;
+  int longlen=(ctx->rowBytes>250);
+  for (;;) {
+    int rowlen;
+    if (longlen) {
+      if (ctx->srcp>ctx->srcc-2) return pixmap_err(ctx,"Unexpected EOF in packed pixels.");
+      rowlen=(ctx->src[ctx->srcp]<<8)|ctx->src[ctx->srcp+1];
+      ctx->srcp+=2;
+    } else {
+      if (ctx->srcp>=ctx->srcc) return pixmap_err(ctx,"Unexpected EOF in packed pixels.");
+      rowlen=ctx->src[ctx->srcp++];
+    }
+    if (!rowlen) return 0; // Stop at the first zero-length row.
+    if (ctx->srcp>ctx->srcc-rowlen) return pixmap_err(ctx,"Unexpected EOF in packed pixel data.");
+    if (pixmap_copybits_packed_row(ctx,dsty,ctx->src+ctx->srcp,rowlen)<0) return pixmap_err(ctx,"Failed to decode packed pixels.");
+    ctx->srcp+=rowlen;
+    dsty++;
+    if (dsty>=ctx->pixmap->h) return 0;
+  }
+}
+
+/* Decode pixels into the pixmap. 32=>24.
+ * (pixmap) must exist, and we advance (srcp).
+ */
+ 
+static int pixmap_copybits_unpad(struct pixmap_decoder *ctx) {
+  return pixmap_err(ctx,"TODO %s",__func__);//TODO
+}
+
+/* Decode pixels into the pixmap, rle16.
+ * (pixmap) must exist, and we advance (srcp).
+ */
+ 
+static int pixmap_copybits_rle16(struct pixmap_decoder *ctx) {
+  return pixmap_err(ctx,"TODO %s",__func__);//TODO
+}
+
+/* Decode pixels into the pixmap, rle32.
+ * (pixmap) must exist, and we advance (srcp).
+ */
+ 
+static int pixmap_copybits_rle32(struct pixmap_decoder *ctx) {
+  return pixmap_err(ctx,"TODO %s",__func__);//TODO
+}
+
+/* If our (sfmt) is one with a dummy leading baseAddr, skip it.
+ * I haven't found documentation around it, but experimentally PICT DirectBitsRect does include it and the others do not.
+ */
+ 
+static int pixmap_skip_baseAddr(struct pixmap_decoder *ctx) {
+  switch (ctx->sfmt) {
+    case PIXMAP_SFMT_DirectBitsRect:
+    case PIXMAP_SFMT_DirectBitsRgn:
+      return pixmap_skip(ctx,4);
+  }
+  return 0;
+}
+
+/* Decode a PICT command.
+ */
+ 
+static int pixmap_decode_pixmap(struct pixmap_decoder *ctx,int packed,int ctab,int rgn) {
+  int err;
+  
+  // Sometimes there's four mysterious leading bytes.
+  if ((err=pixmap_skip_baseAddr(ctx))<0) return err;
+  
+  /* All variations begin with a 48-byte header.
+   * Using Inside Macintosh's names.
+   */
+  int rowBytes,boundst,boundsl,boundsb,boundsr;
+  int pmVersion,packType,packSize,hRes,vRes;
+  int pixelType,pixelSize,cmpCount,cmpSize;
+  int planeBytes,pmTable,pmReserved;
+  if ((err=pixmap_u16(&rowBytes,ctx))<0) return err;
+  if ((err=pixmap_u16(&boundst,ctx))<0) return err;
+  if ((err=pixmap_u16(&boundsl,ctx))<0) return err;
+  if ((err=pixmap_u16(&boundsb,ctx))<0) return err;
+  if ((err=pixmap_u16(&boundsr,ctx))<0) return err;
+  if ((err=pixmap_u16(&pmVersion,ctx))<0) return err;
+  if ((err=pixmap_u16(&packType,ctx))<0) return err;
+  if ((err=pixmap_u32(&packSize,ctx))<0) return err;
+  if ((err=pixmap_u32(&hRes,ctx))<0) return err; // u16.16
+  if ((err=pixmap_u32(&vRes,ctx))<0) return err; // u16.16
+  if ((err=pixmap_u16(&pixelType,ctx))<0) return err;
+  if ((err=pixmap_u16(&pixelSize,ctx))<0) return err;
+  if ((err=pixmap_u16(&cmpCount,ctx))<0) return err;
+  if ((err=pixmap_u16(&cmpSize,ctx))<0) return err;
+  if ((err=pixmap_u32(&planeBytes,ctx))<0) return err;
+  if ((err=pixmap_u32(&pmTable,ctx))<0) return err;
+  if ((err=pixmap_u32(&pmReserved,ctx))<0) return err;
+  ctx->rowBytes=rowBytes;
+  ctx->pixelSize=pixelSize;
+  /**
+  fprintf(stderr,"Read PixMap header...\n");
+  fprintf(stderr,"    rowBytes: %d | 0x%04x\n",rowBytes&0x3fff,rowBytes&0xc000);
+  fprintf(stderr,"      bounds: %d,%d,%d,%d (t,l,b,r)\n",boundst,boundsl,boundsb,boundsr);
+  fprintf(stderr,"   pmVersion: %d\n",pmVersion);
+  fprintf(stderr,"    packType: %d\n",packType);
+  fprintf(stderr,"    packSize: %d\n",packSize);
+  fprintf(stderr,"         res: %08x,%08x (u16.16)\n",hRes,vRes);
+  fprintf(stderr,"   pixelType: %d (%s)\n",pixelType,(pixelType==0)?"index":(pixelType==16)?"direct":"???");
+  fprintf(stderr,"   pixelSize: %d\n",pixelSize);
+  fprintf(stderr,"    cmpCount: %d\n",cmpCount);
+  fprintf(stderr,"     cmpSize: %d\n",cmpSize);
+  fprintf(stderr,"  planeBytes: %d\n",planeBytes);
+  fprintf(stderr,"     pmTable: 0x%08x\n",pmTable);
+  fprintf(stderr,"  pmReserved: 0x%08x\n",pmReserved);
+  /**/
+  
+  /* Some amount of header validation.
+   */
+  int w=boundsr-boundsl,h=boundsb-boundst;
+  if ((w<1)||(h<1)) return pixmap_err(ctx,"Impossible pixmap bounds %d,%d,%d,%d.",boundst,boundsl,boundsb,boundsr);
+  if ((pixelSize<1)||(pixelSize>32)) return pixmap_err(ctx,"Unexpected pixel size %d.",pixelSize);
+  int minstride=(w*pixelSize+7)>>3;
+  if (rowBytes<minstride) return pixmap_err(ctx,"Pixmap stride %d is below the minimum %d for %d px at %d bits.",rowBytes,minstride,w,pixelSize);
+  
+  /* Allocate the pixmap and row buffer.
+   */
+  if (!(ctx->pixmap=pixmap_new(w,h))) return -1;
+  if (!(ctx->rowbuf=malloc(rowBytes))) return -1;
+  ctx->pixmap->x0=boundsl;
+  ctx->pixmap->y0=boundst;
+  
+  /* If there's a color table, reduce it to 24-bit RGB and stash in the decoder.
+   */
+  if (ctab) {
+    int ctSize;
+    if ((err=pixmap_skip(ctx,6))<0) return err; // Skip ctSeed and ctFlags, not interesting.
+    if ((err=pixmap_u16(&ctSize,ctx))<0) return err;
+    ctSize+=1;
+    if ((err=pixmap_require(ctx,ctSize*8))<0) return err; // yes a whopping 8 bytes per color.
+    if (pixelSize<=8) { // Don't allocate ctab for direct pixels. Shouldn't happen to begin with.
+      if (!(ctx->ctab=calloc(3,1<<pixelSize))) return -1; // Allocate the maximum. Incoming ctab can be short.
+      ctx->ctabc=1<<pixelSize;
+      uint8_t *dst=ctx->ctab;
+      const uint8_t *ct=ctx->src+ctx->srcp;
+      int cpc=ctSize;
+      if (cpc>ctx->ctabc) cpc=ctx->ctabc;
+      for (;cpc-->0;ct+=8,dst+=3) {
+        dst[0]=ct[2];
+        dst[1]=ct[4];
+        dst[2]=ct[6];
+      }
+    }
+    ctx->srcp+=ctSize*8;
+  }
+  
+  /* (srcRect,dstRect,mode).
+   * These aren't our problem, but we do need to capture them for when PICT calls us.
+   */
+  if (1) { //TODO Probably some callers don't expect these here.
+    int dstt,dstl,dstb,dstr;
+    int srct,srcl,srcb,srcr;
+    if ((err=pixmap_u16(&srct,ctx))<0) return err;
+    if ((err=pixmap_u16(&srcl,ctx))<0) return err;
+    if ((err=pixmap_u16(&srcb,ctx))<0) return err;
+    if ((err=pixmap_u16(&srcr,ctx))<0) return err;
+    if ((err=pixmap_u16(&dstt,ctx))<0) return err;
+    if ((err=pixmap_u16(&dstl,ctx))<0) return err;
+    if ((err=pixmap_u16(&dstb,ctx))<0) return err;
+    if ((err=pixmap_u16(&dstr,ctx))<0) return err;
+    if ((err=pixmap_u16(&ctx->pixmap->mode,ctx))<0) return err;
+    ctx->pixmap->dstx=dstl;
+    ctx->pixmap->dsty=dstt;
+    ctx->pixmap->dstw=dstr-dstl;
+    ctx->pixmap->dsth=dstb-dstt;
+    ctx->pixmap->srcx=srcl;
+    ctx->pixmap->srcy=srct;
+    ctx->pixmap->srcw=srcr-srcl;
+    ctx->pixmap->srch=srcb-srct;
+  }
+  
+  /* If they've indicated a clip region, skip it.
+   * We ought to return this to the caller; it's like the bounds and mode just above.
+   * But we are definitely never going to respect clip regions.
+   */
+  if (rgn) {
+    int paylen;
+    if ((err=pixmap_u16(&paylen,ctx))<0) return err;
+    paylen-=2; // What's encoded includes itself.
+    if ((err=pixmap_skip(ctx,paylen))<0) return err;
+  }
+  
+  /* Unpack pixels.
+   */
+  switch (packType) {
+    // TODO bandit-exe only contains packed and rle16. Find test cases for the other 3.
+    // 1(unpacked): All cicn from that same file hit it.
+    case 0: { // "default". This means rowwise PackBits for the two "Pack" opcodes. Not sure for the rest.
+        if (packed) err=pixmap_copybits_packed(ctx);
+        else err=pixmap_copybits_unpacked(ctx);
+      } break;
+    case 1: err=pixmap_copybits_unpacked(ctx); break;
+    case 2: err=pixmap_copybits_unpad(ctx); break;
+    case 3: err=pixmap_copybits_rle16(ctx); break;
+    case 4: err=pixmap_copybits_rle32(ctx); break;
+    default: return pixmap_err(ctx,"Unsupported packType %d.",packType);
+  }
+  if (err<0) return pixmap_err(ctx,"Error unpacking pixels.");
   
   return 0;
 }
@@ -377,13 +701,6 @@ static int pixmap_decode_cicn(struct pixmap_decoder *ctx) {
 
 static int pixmap_decode_sicn(struct pixmap_decoder *ctx) {
   return pixmap_err(ctx,"TODO %s",__func__);
-}
-
-/* Decode a PICT command.
- */
- 
-static int pixmap_decode_pixmap(struct pixmap_decoder *ctx,int packed,int ctab,int rgn) {
-  return pixmap_err(ctx,"TODO %s (%d,%d,%d)",__func__,packed,ctab,rgn);
 }
 
 /* Decode in context.

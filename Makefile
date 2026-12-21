@@ -34,11 +34,12 @@ cvtall:$(EXE); \
 #test:$(EXE);rm -f out/data/bandit-exe-icl4-128* && $(EXE) convert -oout/data/bandit-exe-icl4-128 mid/data/bandit-exe/icl4/128 && xdg-open out/data/bandit-exe-icl4-128.png
 #test:$(EXE);$(EXE) describe test-data/bandit-exe.rsrc
 
+# zen-exe PICT:131 ("Clovis Sommerville presents") has a nonzero offset.
 test:$(EXE); \
   rm -f out/data/zen-exe-* && \
   mkdir -p out/data && \
   rm -rf mid/data/zen-exe && \
   mkdir -p mid/data && \
   $(EXE) convert -omid/data/zen-exe test-data/zen-exe.rsrc && \
-  $(EXE) convert -oout/data/zen-exe-icl8-128.png mid/data/zen-exe/icl8/128 --dstfmt=modern && \
-  xdg-open out/data/zen-exe-icl8-128.png
+  $(EXE) convert -oout/data/zen-exe-pict-131.png mid/data/zen-exe/PICT/131 --dstfmt=modern && \
+  xdg-open out/data/zen-exe-pict-131.png

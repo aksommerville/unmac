@@ -1,5 +1,6 @@
 #include "unmac.h"
 #include "pict.h"
+#include "pixmap.h"
 #include <stdarg.h>
 
 /* Length of command, per opcode. Only for the first 256.
@@ -10,7 +11,7 @@
 #define A_TEXT2 -3 /* 2 fixed bytes plus a string. Last fixed byte is the string's length. */
 #define A_TEXT3 -4
 #define A_TEXT5 -5
-#define A_COPYBITS -6 /* We handle these, and they're complicated. */
+#define A_COPYBITS -6 /* pixmap handles these, and they're complicated. */
 #define A_FOUR_PLUS_N -7 /* 2 garbage bytes, 2-byte length, data. Length does not include itself. */
  
 static int8_t pict_arglenv[256]={
@@ -48,6 +49,248 @@ static int8_t pict_arglenv[256]={
   A_X,A_X,A_X,A_X,A_X,A_X,A_X,0, // ...OpEndPic
 };
 
+/* Decoder context.
+ */
+ 
+struct pict_decoder {
+  const uint8_t *src;
+  int srcc;
+  int srcp;
+  const char *refname;
+  int logged;
+  struct pixmap *pixmap;
+  int x0,y0; // Main bounds origin, from file header.
+  int pixmapc; // How many CopyBits commands have we processed?
+};
+
+static void pict_decoder_cleanup(struct pict_decoder *ctx) {
+  pixmap_del(ctx->pixmap);
+}
+
+/* Logging.
+ */
+ 
+static int pict_err(struct pict_decoder *ctx,const char *fmt,...) {
+  if (ctx->logged) return -2;
+  if (!ctx->refname) return -1;
+  ctx->logged=1;
+  va_list vargs;
+  va_start(vargs,fmt);
+  if (!fmt) fmt="";
+  char msg[256];
+  int msgc=vsnprintf(msg,sizeof(msg),fmt,vargs);
+  if ((msgc<0)||(msgc>=sizeof(msg))) msgc=0;
+  if (msgc&&(msg[msgc-1]==0x0a)) msgc--; // In case I accidentally include an LF in the format.
+  fprintf(stderr,"%s: %.*s\n",ctx->refname,msgc,msg);
+  return -2;
+}
+
+/* Process one CopyBits command.
+ */
+ 
+static int pict_copybits(struct pict_decoder *ctx,int cmd) {
+
+  struct pixmap *pixmap=0;
+  int err=pixmap_decode(&pixmap,ctx->src+ctx->srcp,ctx->srcc-ctx->srcp,cmd,ctx->refname);
+  if (err<0) {
+    if (err==-2) return -2;
+    return pict_err(ctx,"Unspecified error decoding PICT pixmap command 0x%02x.",cmd);
+  }
+  ctx->srcp+=err;
+  
+  if ((pixmap->dstw!=pixmap->srcw)||(pixmap->dsth!=pixmap->srch)) {
+    pixmap_del(pixmap);
+    return pict_err(ctx,
+      "CopyBits command requests scaling %dx%d => %dx%d. What kind of monster encodes an image like this?",
+      pixmap->srcw,pixmap->srch,pixmap->dstw,pixmap->dsth
+    );
+  }
+  pixmap_blit(ctx->pixmap,pixmap,
+    pixmap->dstx-ctx->x0,pixmap->dsty-ctx->y0,
+    pixmap->srcx-pixmap->x0,pixmap->srcy-pixmap->y0,
+    pixmap->srcw,pixmap->srch
+  );
+  
+  ctx->pixmapc++;
+  pixmap_del(pixmap);
+  return 0;
+}
+
+/* Consume some input or fail.
+ */
+ 
+static int pict_eat_arg(struct pict_decoder *ctx,int c) {
+  if (c<1) return 0;
+  if (ctx->srcp>ctx->srcc-c) return pict_err(ctx,"Unexpected EOF.");
+  ctx->srcp+=c;
+  return 0;
+}
+
+/* Process one command, everything after the opcode.
+ */
+ 
+static int pict_decode_command(struct pict_decoder *ctx,int opcode,int version) {
+  switch (opcode) {
+  
+    /* The 6 CopyBits variations.
+     * These are the things we're really interested in.
+     */
+    case PICT_BitsRect: case PICT_BitsRgn:
+    case PICT_PackBitsRect: case PICT_PackBitsRgn:
+    case PICT_DirectBitsRect: case PICT_DirectBitsRgn: {
+        return pict_copybits(ctx,opcode);
+      }
+    
+    /* Remaining known commands with opcodes outside 0..0xff.
+     */
+    case PICT_Version: return pict_eat_arg(ctx,2);
+    case PICT_HeaderOp: return pict_eat_arg(ctx,24);
+    case PICT_CompressedQuickTime:
+    case PICT_UncompressedQuickTime: {
+        if (ctx->srcp>ctx->srcc-4) return pict_err(ctx,"Unexpected EOF.");
+        int paylen=(ctx->src[ctx->srcp]<<24)|(ctx->src[ctx->srcp+1]<<16)|(ctx->src[ctx->srcp+2]<<8)|ctx->src[ctx->srcp+3];
+        ctx->srcp+=4;
+        if ((paylen<0)||(ctx->srcp>ctx->srcc-paylen)) return pict_err(ctx,"Unexpected EOF.");
+        ctx->srcp+=paylen;
+      } return 0;
+      
+    /* Anything else in 0..255, look it up. Outside that range, fail immediately.
+     */
+    default: {
+        if ((opcode<0)||(opcode>0xff)) return pict_err(ctx,"%d/%d Unknown PICT opcode 0x%04x.",ctx->srcp,ctx->srcc,opcode);
+        int a=pict_arglenv[opcode];
+        if (a>=0) return pict_eat_arg(ctx,a);
+        switch (a) {
+          case A_X: return pict_err(ctx,"%d/%d Unknown PICT opcode 0x%02x.",ctx->srcp,ctx->srcc,opcode);
+          case A_LEN2: {
+              if (ctx->srcp>ctx->srcc-2) return pict_err(ctx,"Unexpected EOF.");
+              int paylen=(ctx->src[ctx->srcp]<<8)|ctx->src[ctx->srcp+1]; // including itself
+              if ((paylen<2)||(ctx->srcp>ctx->srcc-paylen)) return pict_err(ctx,"Unexpected EOF.");
+              ctx->srcp+=paylen;
+            } break;
+          case A_TEXT2: {
+              if (ctx->srcp>ctx->srcc-2) return pict_err(ctx,"Unexpected EOF.");
+              ctx->srcp+=2;
+              int paylen=ctx->src[ctx->srcp-1];
+              if (ctx->srcp>ctx->srcc-paylen) return pict_err(ctx,"Unexpected EOF.");
+              ctx->srcp+=paylen;
+            } break;
+          case A_TEXT3: {
+              if (ctx->srcp>ctx->srcc-3) return pict_err(ctx,"Unexpected EOF.");
+              ctx->srcp+=3;
+              int paylen=ctx->src[ctx->srcp-1];
+              if (ctx->srcp>ctx->srcc-paylen) return pict_err(ctx,"Unexpected EOF.");
+              ctx->srcp+=paylen;
+            } break;
+          case A_TEXT5: {
+              if (ctx->srcp>ctx->srcc-5) return pict_err(ctx,"Unexpected EOF.");
+              ctx->srcp+=5;
+              int paylen=ctx->src[ctx->srcp-1];
+              if (ctx->srcp>ctx->srcc-paylen) return pict_err(ctx,"Unexpected EOF.");
+              ctx->srcp+=paylen;
+            } break;
+          case A_FOUR_PLUS_N: {
+              if (ctx->srcp>ctx->srcc-4) return pict_err(ctx,"Unexpected EOF.");
+              int paylen=(ctx->src[ctx->srcp+2]<<8)|ctx->src[ctx->srcp+3];
+              ctx->srcp+=4;
+              if (ctx->srcp>ctx->srcc-paylen) return pict_err(ctx,"Unexpected EOF.");
+              ctx->srcp+=paylen;
+            } break;
+          default: return pict_err(ctx,"%d/%d: Unknown PICT opcode 0x%02x.",ctx->srcp,ctx->srcc,opcode);
+        }
+      } break;
+  }
+  return 0;
+}
+
+/* Decode all, in context.
+ */
+ 
+static int pict_decode_inner(struct pict_decoder *ctx) {
+
+  /* File starts with a 10-byte header, which tells us the final image bounds.
+   */
+  if (ctx->srcp>ctx->srcc-10) return pict_err(ctx,"Unexpected EOF.");
+  ctx->srcp+=2; // First two bytes are file length. I doubt we need that.
+  int boundst=(ctx->src[ctx->srcp]<<8)|ctx->src[ctx->srcp+1]; ctx->srcp+=2;
+  int boundsl=(ctx->src[ctx->srcp]<<8)|ctx->src[ctx->srcp+1]; ctx->srcp+=2;
+  int boundsb=(ctx->src[ctx->srcp]<<8)|ctx->src[ctx->srcp+1]; ctx->srcp+=2;
+  int boundsr=(ctx->src[ctx->srcp]<<8)|ctx->src[ctx->srcp+1]; ctx->srcp+=2;
+  if ((boundst>=boundsb)||(boundsl>=boundsr)) return pict_err(ctx,"Impossible PICT bounds %d,%d,%d,%d",boundst,boundsl,boundsr,boundsb);
+  ctx->x0=boundsl;
+  ctx->y0=boundst;
+  if (!(ctx->pixmap=pixmap_new(boundsr-boundsl,boundsb-boundst))) return -1;
+  
+  /* Process commands v1ly until we find an upgrade to v2 -- break and fall thru at that point.
+   * Most PICT should upgrade; v2 was introduced around MacOS 4.
+   */
+  for (;;) {
+    if (ctx->srcp>=ctx->srcc) break;
+    int cmd=ctx->src[ctx->srcp++];
+    if (cmd==PICT_OpEndPic) {
+      ctx->srcp=ctx->srcc;
+      break;
+    }
+    if (cmd==PICT_VersionOp) {
+      if (ctx->srcp>=ctx->srcc) return pict_err(ctx,"Unexpected EOF in VersionOp.");
+      int version=ctx->src[ctx->srcp++];
+      if (version==1) continue; // Cool, already doing that.
+      if (version==2) break; // Break this loop and read the rest versiontwofully.
+      return pict_err(ctx,"Unsupported PICT version %d.",version);
+    }
+    if (pict_decode_command(ctx,cmd,1)<0) return pict_err(ctx,"Error processing PICT command 0x%02x.",cmd);
+  }
+  
+  /* If there's any content left, decode the rest as version 2.
+   * It's basically the same thing, except opcodes are 2 bytes and aligned on 2-byte boundaries.
+   */
+  for (;;) {
+    if (ctx->srcp&1) ctx->srcp++;
+    if (ctx->srcp>=ctx->srcc) break;
+    if (ctx->srcp>ctx->srcc-2) return pict_err(ctx,"Unexpected EOF reading PICT opcode.");
+    int cmd=(ctx->src[ctx->srcp]<<8)|ctx->src[ctx->srcp+1];
+    ctx->srcp+=2;
+    if (cmd==PICT_OpEndPic) {
+      ctx->srcp=ctx->srcc;
+      break;
+    }
+    if (pict_decode_command(ctx,cmd,2)<0) return pict_err(ctx,"Error processing PICT command 0x%02x.",cmd);
+  }
+  
+  /* Issue a warning if there were no CopyBits commands.
+   */
+  if (!ctx->pixmapc) {
+    fprintf(stderr,"%s:WARNING: No CopyBits commands. This PICT might have been only vector commands, which we don't support.\n",ctx->refname);
+  }
+  return 0;
+}
+
+/* Decode PICT, public entry point.
+ */
+ 
+int pict_decode(
+  struct pixmap **dstpp,
+  const void *src,int srcc,
+  const char *refname
+) {
+  struct pict_decoder ctx={
+    .src=src,
+    .srcc=srcc,
+    .refname=refname,
+  };
+  int err=pict_decode_inner(&ctx);
+  if ((err<0)||!ctx.pixmap) {
+    err=pict_err(&ctx,"Unspecified error decoding PICT.");
+    pict_decoder_cleanup(&ctx);
+    return err;
+  }
+  *dstpp=ctx.pixmap; // yoink
+  ctx.pixmap=0;
+  pict_decoder_cleanup(&ctx);
+  return 0;
+}
+
+#if 0 /*XXX old do-everything api */
 /* Delete pixmap.
  */
  
@@ -117,7 +360,7 @@ static void pict_context_cleanup(struct pict_context *ctx) {
 /* Logging.
  */
  
-static int pict_log(struct pict_context *ctx,const char *fmt,...) {
+static int pict_err(struct pict_context *ctx,const char *fmt,...) {
   if (ctx->logged) return -2;
   if (!ctx->refname) return -1;
   ctx->logged=1;
@@ -134,7 +377,7 @@ static int pict_log(struct pict_context *ctx,const char *fmt,...) {
  */
  
 static int pict_eat_arg(struct pict_context *ctx,int c) {
-  if ((c<0)||(ctx->srcp>ctx->srcc-c)) return pict_log(ctx,"Unexpected EOF.");
+  if ((c<0)||(ctx->srcp>ctx->srcc-c)) return pict_err(ctx,"Unexpected EOF.");
   ctx->srcp+=c;
   return 0;
 }
@@ -156,7 +399,7 @@ static int pict_copybits_packed_row(struct pict_context *ctx,int dsty,const uint
   while (srcp<srcc) {
     uint8_t lead=src[srcp++];
     if (lead>0x80) { // Repeat the next byte.
-      if (srcp>=srcc) return pict_log(ctx,"Unexpected EOF.");
+      if (srcp>=srcc) return pict_err(ctx,"Unexpected EOF.");
       uint8_t v=src[srcp++];
       int c=257-lead;
       if (dstp>dstc-c) c=dstc-dstp;
@@ -164,7 +407,7 @@ static int pict_copybits_packed_row(struct pict_context *ctx,int dsty,const uint
     } else if (lead==0x80) { // Noop. Why?
     } else { // 1+n literal bytes.
       int c=lead+1;
-      if (srcp>srcc-c) return pict_log(ctx,"Unexpected EOF.");
+      if (srcp>srcc-c) return pict_err(ctx,"Unexpected EOF.");
       int cpc=c;
       if (dstp>dstc-cpc) cpc=dstc-dstp;
       memcpy(dst+dstp,src+srcp,cpc);
@@ -181,16 +424,16 @@ static int pict_copybits_packed(struct pict_context *ctx,const uint8_t *src,int 
   for (;;) {
     int rowlen;
     if (longlen) {
-      if (srcp>srcc-2) return pict_log(ctx,"Unexpected EOF in packed pixels.");
+      if (srcp>srcc-2) return pict_err(ctx,"Unexpected EOF in packed pixels.");
       rowlen=(src[srcp]<<8)|src[srcp+1];
       srcp+=2;
     } else {
-      if (srcp>=srcc) return pict_log(ctx,"Unexpected EOF in packed pixels.");
+      if (srcp>=srcc) return pict_err(ctx,"Unexpected EOF in packed pixels.");
       rowlen=src[srcp++];
     }
     if (!rowlen) return srcp; // Stop at the first zero-length row.
-    if (srcp>srcc-rowlen) return pict_log(ctx,"Unexpected EOF in packed pixel data.");
-    if (pict_copybits_packed_row(ctx,dsty,src+srcp,rowlen)<0) return pict_log(ctx,"Failed to decode packed pixels.");
+    if (srcp>srcc-rowlen) return pict_err(ctx,"Unexpected EOF in packed pixel data.");
+    if (pict_copybits_packed_row(ctx,dsty,src+srcp,rowlen)<0) return pict_err(ctx,"Failed to decode packed pixels.");
     srcp+=rowlen;
     dsty++;
     if (dsty>=ctx->pixmap->h) return srcp;
@@ -203,7 +446,7 @@ static int pict_copybits_packed(struct pict_context *ctx,const uint8_t *src,int 
  
 static int pict_copybits_unpacked(struct pict_context *ctx,const uint8_t *src,int srcc) {
   int expect=ctx->rowBytes*ctx->pixmap->h;
-  if (expect>srcc) return pict_log(ctx,"Unexpected EOF in pixels. expect=%d actual=%d",expect,srcc);
+  if (expect>srcc) return pict_err(ctx,"Unexpected EOF in pixels. expect=%d actual=%d",expect,srcc);
   // Copy rowwise in case the strides are different.
   uint8_t *dstrow=ctx->pixmap->v;
   int yi=ctx->pixmap->h;
@@ -218,7 +461,7 @@ static int pict_copybits_unpacked(struct pict_context *ctx,const uint8_t *src,in
  */
  
 static int pict_copybits_unpad(struct pict_context *ctx,const uint8_t *src,int srcc) {
-  return pict_log(ctx,"TODO %s [%s:%d] srcc=%d",__func__,__FILE__,__LINE__,srcc);//TODO
+  return pict_err(ctx,"TODO %s [%s:%d] srcc=%d",__func__,__FILE__,__LINE__,srcc);//TODO
 }
 
 /* CopyBits content: 16-bit RLE.
@@ -242,7 +485,7 @@ static int pict_copybits_rle16_row(struct pict_context *ctx,int dsty,const uint8
   while (srcp<srcc) {
     uint8_t lead=src[srcp++];
     if (lead>0x80) { // Repeat the next word.
-      if (srcp>srcc-2) return pict_log(ctx,"Unexpected EOF.");
+      if (srcp>srcc-2) return pict_err(ctx,"Unexpected EOF.");
       uint8_t vhi=src[srcp++];
       uint8_t vlo=src[srcp++];
       int c=257-lead;
@@ -255,7 +498,7 @@ static int pict_copybits_rle16_row(struct pict_context *ctx,int dsty,const uint8
     } else { // 1+n literal bytes.
       int c=lead+1;
       c<<=1;
-      if (srcp>srcc-c) return pict_log(ctx,"Unexpected EOF.");
+      if (srcp>srcc-c) return pict_err(ctx,"Unexpected EOF.");
       int cpc=c;
       if (dstp>dstc-cpc) cpc=dstc-dstp;
       memcpy(dst+dstp,src+srcp,cpc);
@@ -271,7 +514,7 @@ static int pict_copybits_rle16(struct pict_context *ctx,const uint8_t *src,int s
   int dumpc=srcc;
   //if (dumpc>256) dumpc=256;
   unmac_dump_hex(src,dumpc,"rle16");
-  //return pict_log(ctx,"TODO %s [%s:%d] srcc=%d",__func__,__FILE__,__LINE__,srcc);//TODO
+  //return pict_err(ctx,"TODO %s [%s:%d] srcc=%d",__func__,__FILE__,__LINE__,srcc);//TODO
   /**/
   
   /* bandit-exe:PICT:140-dot is a tiny 1x3 image.
@@ -286,7 +529,7 @@ static int pict_copybits_rle16(struct pict_context *ctx,const uint8_t *src,int s
     int srcp=0,dsty=0;
     uint8_t *dstp=ctx->pixmap->v;
     for (;dsty<ctx->pixmap->h;dsty++,dstp+=ctx->pixmap->stride) {
-      if (srcp>srcc-2) return pict_log(ctx,"Unexpected EOF.");
+      if (srcp>srcc-2) return pict_err(ctx,"Unexpected EOF.");
       dstp[0]=src[srcp++];
       dstp[1]=src[srcp++];
     }
@@ -299,17 +542,17 @@ static int pict_copybits_rle16(struct pict_context *ctx,const uint8_t *src,int s
   for (;;) {
     int rowlen;
     if (longlen) {
-      if (srcp>srcc-2) return pict_log(ctx,"Unexpected EOF in rle16 pixels.");
+      if (srcp>srcc-2) return pict_err(ctx,"Unexpected EOF in rle16 pixels.");
       rowlen=(src[srcp]<<8)|src[srcp+1];
       srcp+=2;
     } else {
-      if (srcp>=srcc) return pict_log(ctx,"Unexpected EOF in rle16 pixels.");
+      if (srcp>=srcc) return pict_err(ctx,"Unexpected EOF in rle16 pixels.");
       rowlen=src[srcp++];
     }
     //fprintf(stderr,"dsty=%d/%d rowlen=%d\n",dsty,ctx->pixmap->h,rowlen);
     if (!rowlen) return srcp;
-    if (srcp>srcc-rowlen) return pict_log(ctx,"Unexpected EOF in rle16 pixels.");
-    if (pict_copybits_rle16_row(ctx,dsty,src+srcp,rowlen)<0) return pict_log(ctx,"Failed to decode packed pixels.");
+    if (srcp>srcc-rowlen) return pict_err(ctx,"Unexpected EOF in rle16 pixels.");
+    if (pict_copybits_rle16_row(ctx,dsty,src+srcp,rowlen)<0) return pict_err(ctx,"Failed to decode packed pixels.");
     srcp+=rowlen;
     dsty++;
     if (dsty>=ctx->pixmap->h) return srcp;
@@ -321,7 +564,7 @@ static int pict_copybits_rle16(struct pict_context *ctx,const uint8_t *src,int s
  */
  
 static int pict_copybits_rle32(struct pict_context *ctx,const uint8_t *src,int srcc) {
-  return pict_log(ctx,"TODO %s [%s:%d] srcc=%d",__func__,__FILE__,__LINE__,srcc);//TODO
+  return pict_err(ctx,"TODO %s [%s:%d] srcc=%d",__func__,__FILE__,__LINE__,srcc);//TODO
 }
 
 /* Decode one of the six CopyBits-ish commands.
@@ -330,7 +573,7 @@ static int pict_copybits_rle32(struct pict_context *ctx,const uint8_t *src,int s
  */
  
 static int pict_copybits(struct pict_context *ctx,int opcode,int packed,int colortable,int region) {
-  if (ctx->pixmap) return pict_log(ctx,"PICT file contains multiple pixmaps. We require exactly one.");
+  if (ctx->pixmap) return pict_err(ctx,"PICT file contains multiple pixmaps. We require exactly one.");
   const uint8_t *SRC=ctx->src+ctx->srcp;
   int srcc=ctx->srcc-ctx->srcp;
   int srcp=0;
@@ -340,13 +583,13 @@ static int pict_copybits(struct pict_context *ctx,int opcode,int packed,int colo
    * It's ok, I guess, at least we don't need that field and can skip it.
    */
   if ((opcode==0x9a)||(opcode==0x9b)) {
-    if (srcp>srcc-4) return pict_log(ctx,"Unexpected EOF.");
+    if (srcp>srcc-4) return pict_err(ctx,"Unexpected EOF.");
     srcp+=4;
   }
   
   /* All variations begin with a 48-byte header.
    */
-  if (srcp>srcc-46) return pict_log(ctx,"Unexpected EOF in CopyBits header.");
+  if (srcp>srcc-46) return pict_err(ctx,"Unexpected EOF in CopyBits header.");
   int rowBytes=(SRC[srcp]<<8)|SRC[srcp+1]; srcp+=2;
   int boundst=(SRC[srcp]<<8)|SRC[srcp+1]; srcp+=2;
   int boundsl=(SRC[srcp]<<8)|SRC[srcp+1]; srcp+=2;
@@ -386,20 +629,20 @@ static int pict_copybits(struct pict_context *ctx,int opcode,int packed,int colo
   /* Allocate the pixmap.
    */
   if (!(ctx->pixmap=pict_pixmap_new(boundsr-boundsl,boundsb-boundst,pixelSize))) {
-    return pict_log(ctx,"Failed to allocate pixmap. bounds=%d,%d,%d,%d pixelsize=%d",boundst,boundsl,boundsb,boundsr,pixelSize);
+    return pict_err(ctx,"Failed to allocate pixmap. bounds=%d,%d,%d,%d pixelsize=%d",boundst,boundsl,boundsb,boundsr,pixelSize);
   }
   
   /* Color table.
    */
   if (colortable) {
-    if (srcp>srcc-8) return pict_log(ctx,"Unexpected EOF in CopyBits color table.");
+    if (srcp>srcc-8) return pict_err(ctx,"Unexpected EOF in CopyBits color table.");
     int ctSeed=(SRC[srcp]<<24)|(SRC[srcp+1]<<16)|(SRC[srcp+2]<<8)|SRC[srcp+3]; srcp+=4;
     int ctFlags=(SRC[srcp]<<8)|SRC[srcp+1]; srcp+=2;
     int ctSize=(SRC[srcp]<<8)|SRC[srcp+1]; srcp+=2;
     ctSize+=1;
     if (srcp>srcc-ctSize*8) return -1; // yes a whopping 8 bytes per color.
     if (pixelSize<=8) { // Don't allocate ctab for direct pixels. Shouldn't happen to begin with.
-      if (pict_pixmap_require_ctab(ctx->pixmap)<0) return pict_log(ctx,"Failed to allocate ctab.");
+      if (pict_pixmap_require_ctab(ctx->pixmap)<0) return pict_err(ctx,"Failed to allocate ctab.");
       uint8_t *dst=ctx->pixmap->ctab;
       const uint8_t *ct=SRC+srcp;
       int cpc=ctSize;
@@ -415,7 +658,7 @@ static int pict_copybits(struct pict_context *ctx,int opcode,int packed,int colo
   
   /* srcRect, dstRect, mode
    */
-  if (srcp>srcc-18) return pict_log(ctx,"Unexpected EOF in CopyBits geometry.");
+  if (srcp>srcc-18) return pict_err(ctx,"Unexpected EOF in CopyBits geometry.");
   int srct=(SRC[srcp]<<8)|SRC[srcp+1]; srcp+=2;
   int srcl=(SRC[srcp]<<8)|SRC[srcp+1]; srcp+=2;
   int srcb=(SRC[srcp]<<8)|SRC[srcp+1]; srcp+=2;
@@ -439,7 +682,7 @@ static int pict_copybits(struct pict_context *ctx,int opcode,int packed,int colo
     // Let's just roll with it and see what happens.
     //TODO It's not ideal. There's garbage in my right margins. Clearly we need to crop the image, in these cases.
     // But more broadly, what would the rule be? I don't know. Leaving as is.
-    return pict_log(ctx,
+    return pict_err(ctx,
       "CopyBit ranges don't match the pixmap. bounds=%d,%d,%d,%d; src=%d,%d,%d,%d; dst=%d,%d,%d,%d",
       boundst,boundsl,boundsb,boundsr,
       srct,srcl,srcb,srcr,
@@ -451,9 +694,9 @@ static int pict_copybits(struct pict_context *ctx,int opcode,int packed,int colo
    * We're not going to use it, just measure and skip.
    */
   if (region) {
-    if (srcp>srcc-2) return pict_log(ctx,"Unexpected EOF.");
+    if (srcp>srcc-2) return pict_err(ctx,"Unexpected EOF.");
     int paylen=(SRC[srcp]<<8)|SRC[srcp+1]; // Including itself.
-    if ((paylen<2)||(srcp>srcc-paylen)) return pict_log(ctx,"Unexpected EOF.");
+    if ((paylen<2)||(srcp>srcc-paylen)) return pict_err(ctx,"Unexpected EOF.");
     srcp+=paylen;
   }
   
@@ -471,9 +714,9 @@ static int pict_copybits(struct pict_context *ctx,int opcode,int packed,int colo
     case 2: err=pict_copybits_unpad(ctx,SRC+srcp,srcc-srcp); break;
     case 3: err=pict_copybits_rle16(ctx,SRC+srcp,srcc-srcp); break;
     case 4: err=pict_copybits_rle32(ctx,SRC+srcp,srcc-srcp); break;
-    default: return pict_log(ctx,"Unsupported packType %d.",packType);
+    default: return pict_err(ctx,"Unsupported packType %d.",packType);
   }
-  if (err<0) return pict_log(ctx,"Error unpacking pixels.");
+  if (err<0) return pict_err(ctx,"Error unpacking pixels.");
   srcp+=err;
   
   ctx->srcp+=srcp;
@@ -504,56 +747,56 @@ static int pict_decode_command(struct pict_context *ctx,int opcode,int version) 
     case PICT_HeaderOp: return pict_eat_arg(ctx,24);
     case PICT_CompressedQuickTime:
     case PICT_UncompressedQuickTime: {
-        if (ctx->srcp>ctx->srcc-4) return pict_log(ctx,"Unexpected EOF.");
+        if (ctx->srcp>ctx->srcc-4) return pict_err(ctx,"Unexpected EOF.");
         int paylen=(ctx->src[ctx->srcp]<<24)|(ctx->src[ctx->srcp+1]<<16)|(ctx->src[ctx->srcp+2]<<8)|ctx->src[ctx->srcp+3];
         ctx->srcp+=4;
-        if ((paylen<0)||(ctx->srcp>ctx->srcc-paylen)) return pict_log(ctx,"Unexpected EOF.");
+        if ((paylen<0)||(ctx->srcp>ctx->srcc-paylen)) return pict_err(ctx,"Unexpected EOF.");
         ctx->srcp+=paylen;
       } return 0;
       
     /* Anything else in 0..255, look it up. Outside that range, fail immediately.
      */
     default: {
-        if ((opcode<0)||(opcode>0xff)) return pict_log(ctx,"%d/%d Unknown PICT opcode 0x%04x.",ctx->srcp,ctx->srcc,opcode);
+        if ((opcode<0)||(opcode>0xff)) return pict_err(ctx,"%d/%d Unknown PICT opcode 0x%04x.",ctx->srcp,ctx->srcc,opcode);
         int a=pict_arglenv[opcode];
         if (a>=0) return pict_eat_arg(ctx,a);
         switch (a) {
-          case A_X: return pict_log(ctx,"%d/%d Unknown PICT opcode 0x%02x.",ctx->srcp,ctx->srcc,opcode);
+          case A_X: return pict_err(ctx,"%d/%d Unknown PICT opcode 0x%02x.",ctx->srcp,ctx->srcc,opcode);
           case A_LEN2: {
-              if (ctx->srcp>ctx->srcc-2) return pict_log(ctx,"Unexpected EOF.");
+              if (ctx->srcp>ctx->srcc-2) return pict_err(ctx,"Unexpected EOF.");
               int paylen=(ctx->src[ctx->srcp]<<8)|ctx->src[ctx->srcp+1]; // including itself
-              if ((paylen<2)||(ctx->srcp>ctx->srcc-paylen)) return pict_log(ctx,"Unexpected EOF.");
+              if ((paylen<2)||(ctx->srcp>ctx->srcc-paylen)) return pict_err(ctx,"Unexpected EOF.");
               ctx->srcp+=paylen;
             } break;
           case A_TEXT2: {
-              if (ctx->srcp>ctx->srcc-2) return pict_log(ctx,"Unexpected EOF.");
+              if (ctx->srcp>ctx->srcc-2) return pict_err(ctx,"Unexpected EOF.");
               ctx->srcp+=2;
               int paylen=ctx->src[ctx->srcp-1];
-              if (ctx->srcp>ctx->srcc-paylen) return pict_log(ctx,"Unexpected EOF.");
+              if (ctx->srcp>ctx->srcc-paylen) return pict_err(ctx,"Unexpected EOF.");
               ctx->srcp+=paylen;
             } break;
           case A_TEXT3: {
-              if (ctx->srcp>ctx->srcc-3) return pict_log(ctx,"Unexpected EOF.");
+              if (ctx->srcp>ctx->srcc-3) return pict_err(ctx,"Unexpected EOF.");
               ctx->srcp+=3;
               int paylen=ctx->src[ctx->srcp-1];
-              if (ctx->srcp>ctx->srcc-paylen) return pict_log(ctx,"Unexpected EOF.");
+              if (ctx->srcp>ctx->srcc-paylen) return pict_err(ctx,"Unexpected EOF.");
               ctx->srcp+=paylen;
             } break;
           case A_TEXT5: {
-              if (ctx->srcp>ctx->srcc-5) return pict_log(ctx,"Unexpected EOF.");
+              if (ctx->srcp>ctx->srcc-5) return pict_err(ctx,"Unexpected EOF.");
               ctx->srcp+=5;
               int paylen=ctx->src[ctx->srcp-1];
-              if (ctx->srcp>ctx->srcc-paylen) return pict_log(ctx,"Unexpected EOF.");
+              if (ctx->srcp>ctx->srcc-paylen) return pict_err(ctx,"Unexpected EOF.");
               ctx->srcp+=paylen;
             } break;
           case A_FOUR_PLUS_N: {
-              if (ctx->srcp>ctx->srcc-4) return pict_log(ctx,"Unexpected EOF.");
+              if (ctx->srcp>ctx->srcc-4) return pict_err(ctx,"Unexpected EOF.");
               int paylen=(ctx->src[ctx->srcp+2]<<8)|ctx->src[ctx->srcp+3];
               ctx->srcp+=4;
-              if (ctx->srcp>ctx->srcc-paylen) return pict_log(ctx,"Unexpected EOF.");
+              if (ctx->srcp>ctx->srcc-paylen) return pict_err(ctx,"Unexpected EOF.");
               ctx->srcp+=paylen;
             } break;
-          default: return pict_log(ctx,"%d/%d: Unknown PICT opcode 0x%02x.",ctx->srcp,ctx->srcc,opcode);
+          default: return pict_err(ctx,"%d/%d: Unknown PICT opcode 0x%02x.",ctx->srcp,ctx->srcc,opcode);
         }
       } break;
   }
@@ -568,7 +811,7 @@ static int pict_decode_inner(struct pict_context *ctx) {
   /* File starts with a 10-byte header, which we don't actually use.
    */
   {
-    if (ctx->srcp>ctx->srcc-10) return pict_log(ctx,"Unexpected EOF in PICT header.");
+    if (ctx->srcp>ctx->srcc-10) return pict_err(ctx,"Unexpected EOF in PICT header.");
     int filesize=(ctx->src[ctx->srcp]<<8)|ctx->src[ctx->srcp+1]; ctx->srcp+=2;
     int boundst=(ctx->src[ctx->srcp]<<8)|ctx->src[ctx->srcp+1]; ctx->srcp+=2;
     int boundsl=(ctx->src[ctx->srcp]<<8)|ctx->src[ctx->srcp+1]; ctx->srcp+=2;
@@ -588,13 +831,13 @@ static int pict_decode_inner(struct pict_context *ctx) {
       break;
     }
     if (cmd==PICT_VersionOp) {
-      if (ctx->srcp>=ctx->srcc) return pict_log(ctx,"Unexpected EOF in VersionOp.");
+      if (ctx->srcp>=ctx->srcc) return pict_err(ctx,"Unexpected EOF in VersionOp.");
       int version=ctx->src[ctx->srcp++];
       if (version==1) continue; // Cool, already doing that.
       if (version==2) break; // Break this loop and read the rest versiontwofully.
-      return pict_log(ctx,"Unsupported PICT version %d.",version);
+      return pict_err(ctx,"Unsupported PICT version %d.",version);
     }
-    if (pict_decode_command(ctx,cmd,1)<0) return pict_log(ctx,"Error processing PICT command 0x%02x.",cmd);
+    if (pict_decode_command(ctx,cmd,1)<0) return pict_err(ctx,"Error processing PICT command 0x%02x.",cmd);
   }
   
   /* If there's any content left, decode the rest as version 2.
@@ -603,14 +846,14 @@ static int pict_decode_inner(struct pict_context *ctx) {
   for (;;) {
     if (ctx->srcp&1) ctx->srcp++;
     if (ctx->srcp>=ctx->srcc) break;
-    if (ctx->srcp>ctx->srcc-2) return pict_log(ctx,"Unexpected EOF reading PICT opcode.");
+    if (ctx->srcp>ctx->srcc-2) return pict_err(ctx,"Unexpected EOF reading PICT opcode.");
     int cmd=(ctx->src[ctx->srcp]<<8)|ctx->src[ctx->srcp+1];
     ctx->srcp+=2;
     if (cmd==PICT_OpEndPic) {
       ctx->srcp=ctx->srcc;
       break;
     }
-    if (pict_decode_command(ctx,cmd,2)<0) return pict_log(ctx,"Error processing PICT command 0x%02x.",cmd);
+    if (pict_decode_command(ctx,cmd,2)<0) return pict_err(ctx,"Error processing PICT command 0x%02x.",cmd);
     /**
     if (ctx->pixmap) {
       fprintf(stderr,"%s:%d: We got a pixmap so stopping here whether done or not\n",__FILE__,__LINE__);//XXX Better to not do this, so we can sensibly fail when multiple.
@@ -621,7 +864,7 @@ static int pict_decode_inner(struct pict_context *ctx) {
   
   /* If we didn't acquire a pixmap, fail.
    */
-  if (!ctx->pixmap) return pict_log(ctx,"PICT file does not contain any CopyBits commands. We don't do vector graphics.");
+  if (!ctx->pixmap) return pict_err(ctx,"PICT file does not contain any CopyBits commands. We don't do vector graphics.");
   
   return 0;
 }
@@ -637,7 +880,7 @@ struct pict_pixmap *pict_decode(const void *src,int srcc,const char *refname) {
   };
   int err=pict_decode_inner(&ctx);
   if ((err<0)||!ctx.pixmap) {
-    pict_log(&ctx,"Unspecified error decoding PICT.");
+    pict_err(&ctx,"Unspecified error decoding PICT.");
     pict_context_cleanup(&ctx);
     return 0;
   }
@@ -663,7 +906,7 @@ struct pict_pixmap *cicn_decode(const void *src,int srcc,const char *refname) {
     err=pict_copybits(&ctx,0x9a,0,1,0);
   }
   if ((err<0)||!ctx.pixmap) {
-    pict_log(&ctx,"Unspecified error decoding PICT.");
+    pict_err(&ctx,"Unspecified error decoding PICT.");
     pict_context_cleanup(&ctx);
     return 0;
   }
@@ -672,3 +915,4 @@ struct pict_pixmap *cicn_decode(const void *src,int srcc,const char *refname) {
   pict_context_cleanup(&ctx);
   return pixmap;
 }
+#endif

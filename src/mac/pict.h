@@ -1,8 +1,10 @@
 /* pict.h
  * Decoder for a narrow but hopefully common subset of PICT files.
  * (NB: PICT resources are also PICT files).
- * We only decode images with exactly one CopyBits command.
- * All other commands, and the file's header, are basically ignored.
+ * We only use the 6 variations on CopyBits.
+ * All other commands are basically ignored.
+ * Scope of this unit is streaming the PICT commands.
+ * The more interesting parts are in the "pixmap" unit.
  */
  
 #ifndef PICT_H
@@ -10,6 +12,19 @@
 
 #include <stdint.h>
 
+struct pixmap;
+
+/* If we return >=0, we promise to have populated (*dstpp) with a new valid pixmap, which you must delete later.
+ * If -2, we logged an error, and (*dstpp) was not touched. Only happens if you supply (refname).
+ * Anything else <0, we did not log it, and also (*dstpp) was not touched.
+ */
+int pict_decode(
+  struct pixmap **dstpp,
+  const void *src,int srcc,
+  const char *refname
+);
+
+#if 0 /*XXX old do-everything api */
 struct pict_pixmap {
   void *v; // Safe to yoink before deletion, but don't do anything else with the pixmap after yoinking.
   int w,h,stride;
@@ -41,6 +56,7 @@ struct pict_pixmap *pict_pixmap_new(int w,int h,int pixelsize);
  * If we already have one, we leave it untouched.
  */
 int pict_pixmap_require_ctab(struct pict_pixmap *pixmap);
+#endif
 
 /* Opcodes.
  ***********************************************************************/
@@ -85,7 +101,7 @@ int pict_pixmap_require_ctab(struct pict_pixmap *pixmap);
 #define PICT_fontName              0x002c /* 2:unknown,2:fontid,1:len,...:text */
 #define PICT_lineJustify           0x002d /* 10 */
 #define PICT_glyphState            0x002e /* 8 */
-#define PICT_frameRect             0x0030 /* 2:left,2:top,2:right,2:bottom ; TODO confirm it's not (w,h) */
+#define PICT_frameRect             0x0030 /* 2:left,2:top,2:right,2:bottom */
 #define PICT_paintRect             0x0031
 #define PICT_eraseRect             0x0032
 #define PICT_invertRect            0x0033
@@ -95,7 +111,7 @@ int pict_pixmap_require_ctab(struct pict_pixmap *pixmap);
 #define PICT_eraseSameRect         0x003a /* 0 */
 #define PICT_invertSameRect        0x003b /* 0 */
 #define PICT_fillSameRect          0x003c /* 0 */
-#define PICT_frameRRect            0x0040 /* 2:left,2:top,2:right,2:bottom ; TODO confirm it's not (w,h) */
+#define PICT_frameRRect            0x0040 /* 2:left,2:top,2:right,2:bottom */
 #define PICT_paintRRect            0x0041
 #define PICT_eraseRRect            0x0042
 #define PICT_invertRRect           0x0043
@@ -105,7 +121,7 @@ int pict_pixmap_require_ctab(struct pict_pixmap *pixmap);
 #define PICT_eraseSameRRect        0x004a /* 0 */
 #define PICT_invertSameRRect       0x004b /* 0 */
 #define PICT_fillSameRRect         0x004c /* 0 */
-#define PICT_frameOval             0x0050 /* 2:left,2:top,2:right,2:bottom ; TODO confirm it's not (w,h) */
+#define PICT_frameOval             0x0050 /* 2:left,2:top,2:right,2:bottom */
 #define PICT_paintOval             0x0051
 #define PICT_eraseOval             0x0052
 #define PICT_invertOval            0x0053

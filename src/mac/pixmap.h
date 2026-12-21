@@ -21,6 +21,13 @@ extern const uint8_t mac_ctab_8[256*3];
 struct pixmap {
   uint32_t *v; // Always ABGR, and stride is always the minimum ie (w).
   int w,h;
+  int x0,y0; // Origin offset.
+  
+// In PICT, the fields are all mixed up. We have to scan thru the bounds and region to get to the pixels.
+// We don't do anything with these fields except retain them for you.
+  int dstx,dsty,dstw,dsth;
+  int srcx,srcy,srcw,srch;
+  int mode;
 };
 
 void pixmap_del(struct pixmap *pixmap);
