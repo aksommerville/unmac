@@ -34,12 +34,14 @@ cvtall:$(EXE); \
 #test:$(EXE);rm -f out/data/bandit-exe-icl4-128* && $(EXE) convert -oout/data/bandit-exe-icl4-128 mid/data/bandit-exe/icl4/128 && xdg-open out/data/bandit-exe-icl4-128.png
 #test:$(EXE);$(EXE) describe test-data/bandit-exe.rsrc
 
-# zen-exe PICT:131 ("Clovis Sommerville presents") has a nonzero offset.
+# zen-exe:PICT:131 ("Clovis Sommerville presents") has a nonzero offset. ...fixed
+# zen-sprites:PICT:2058 (cat) got a ridiculous stride. ...fixed
+# mid/data/bandit-graphics/PICT/1273-old_hippo_mask:  pixmap_copybits_rle16 ...fixed
 test:$(EXE); \
-  rm -f out/data/zen-exe-* && \
+  rm -f out/data/testimg* && \
   mkdir -p out/data && \
-  rm -rf mid/data/zen-exe && \
+  rm -rf mid/data/bandit-graphics && \
   mkdir -p mid/data && \
-  $(EXE) convert -omid/data/zen-exe test-data/zen-exe.rsrc && \
-  $(EXE) convert -oout/data/zen-exe-pict-131.png mid/data/zen-exe/PICT/131 --dstfmt=modern && \
-  xdg-open out/data/zen-exe-pict-131.png
+  $(EXE) convert -omid/data/bandit-graphics test-data/bandit-graphics.rsrc && \
+  $(EXE) convert -oout/data/testimg.png mid/data/bandit-graphics/PICT/1273-old_hippo_mask --dstfmt=modern && \
+  xdg-open out/data/testimg.png

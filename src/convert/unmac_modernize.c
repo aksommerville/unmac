@@ -17,9 +17,12 @@ int unmac_modernize(struct sr_encoder *dst,const void *src,int srcc,int srcfmt,c
     
     // Other graphics resources all go thru the "pixmap" unit.
     case FORMAT_ICON: case FORMAT_ics4: case FORMAT_ics8: case FORMAT_icl4: case FORMAT_icl8:
-    case FORMAT_ICN: case FORMAT_ics: case FORMAT_icns: case FORMAT_cicn: case FORMAT_SICN:
-    case FORMAT_CURS: case FORMAT_crsr:
-    case FORMAT_ppat: case FORMAT_PAT: case FORMAT_PAT_: 
+    case FORMAT_ICN: case FORMAT_ics: 
+    //case FORMAT_icns:
+    //case FORMAT_cicn:
+    //case FORMAT_SICN:
+    //case FORMAT_CURS: case FORMAT_crsr:
+    //case FORMAT_ppat: case FORMAT_PAT: case FORMAT_PAT_: 
     case FORMAT_clut: case FORMAT_pltt: {
         SFX(".png")
         if ((err=unmac_png_from_icon(dst,src,srcc,srcpath,srcfmt))<0) return err;

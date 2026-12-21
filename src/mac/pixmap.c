@@ -520,8 +520,97 @@ static int pixmap_copybits_unpad(struct pixmap_decoder *ctx) {
  * (pixmap) must exist, and we advance (srcp).
  */
  
+static int pict_copybits_rle16_row(struct pixmap_decoder *ctx,int dsty,const uint8_t *src,int srcc) {
+  if ((dsty<0)||(dsty>=ctx->pixmap->h)) {
+    if (ctx->refname) fprintf(stderr,"%s:WARNING: Excess pixel data.\n",ctx->refname);
+    return 0;
+  }
+  uint8_t *dst=ctx->rowbuf;
+  int dstc=ctx->rowBytes;
+  int dstp=0;
+  int srcp=0;
+  while (srcp<srcc) {
+    uint8_t lead=src[srcp++];
+    if (lead>0x80) { // Repeat the next word.
+      if (srcp>srcc-2) return pixmap_err(ctx,"Unexpected EOF.");
+      uint8_t vhi=src[srcp++];
+      uint8_t vlo=src[srcp++];
+      int c=257-lead;
+      if (dstp>dstc-c) c=dstc-dstp;
+      while (c-->0) {
+        dst[dstp++]=vhi;
+        dst[dstp++]=vlo;
+      }
+    } else if (lead==0x80) { // Noop. Why?
+    } else { // 1+n literal bytes.
+      int c=lead+1;
+      c<<=1;
+      if (srcp>srcc-c) return pixmap_err(ctx,"Unexpected EOF.");
+      int cpc=c;
+      if (dstp>dstc-cpc) cpc=dstc-dstp;
+      memcpy(dst+dstp,src+srcp,cpc);
+      dstp+=cpc;
+      srcp+=c;
+    }
+  }
+  pixmap_expand_row(
+   ((uint8_t*)(ctx->pixmap->v))+dsty*ctx->pixmap->w*4,
+   ctx->rowbuf,
+   ctx->pixmap->w,
+   ctx->pixelSize,
+   ctx
+ );
+  return 0;
+}
+ 
 static int pixmap_copybits_rle16(struct pixmap_decoder *ctx) {
-  return pixmap_err(ctx,"TODO %s",__func__);//TODO
+  /**
+  int dumpc=srcc;
+  //if (dumpc>256) dumpc=256;
+  unmac_dump_hex(src,dumpc,"rle16");
+  //return pict_err(ctx,"TODO %s [%s:%d] srcc=%d",__func__,__FILE__,__LINE__,srcc);//TODO
+  /**/
+  
+  /* bandit-exe:PICT:140-dot is a tiny 1x3 image.
+   * Its header looks just like 152-pause_buttons except the dimensions.
+   * Data is this: 63 18 00 00 35 ad 00 ff
+   * Reading with no RLE or row-length bytes, it checks out.
+   * But I don't see anything in the header indicating that compression is turned off.
+   * How are we supposed to know that??? Is it some magic like the >250 rule?
+   * For now I'm going to assume that this is a special case applying only to width=1 images. TODO Find more test data for narrow images.
+   */
+  if (ctx->pixmap->w==1) {
+    int dsty=0;
+    uint8_t *dstp=(uint8_t*)ctx->pixmap->v;
+    int dststride=ctx->pixmap->w<<2;
+    for (;dsty<ctx->pixmap->h;dsty++,dstp+=dststride,ctx->srcp+=2) {
+      if (ctx->srcp>ctx->srcc-2) return pixmap_err(ctx,"Unexpected EOF.");
+      pixmap_expand_row(dstp,ctx->src+ctx->srcp,ctx->pixmap->w,16,ctx);
+    }
+    return 0;
+  }
+  
+  
+  int dsty=0;
+  int longlen=(ctx->rowBytes>250);
+  for (;;) {
+    int rowlen;
+    if (longlen) {
+      if (ctx->srcp>ctx->srcc-2) return pixmap_err(ctx,"Unexpected EOF in rle16 pixels.");
+      rowlen=(ctx->src[ctx->srcp]<<8)|ctx->src[ctx->srcp+1];
+      ctx->srcp+=2;
+    } else {
+      if (ctx->srcp>=ctx->srcc) return pixmap_err(ctx,"Unexpected EOF in rle16 pixels.");
+      rowlen=ctx->src[ctx->srcp++];
+    }
+    //fprintf(stderr,"dsty=%d/%d rowlen=%d\n",dsty,ctx->pixmap->h,rowlen);
+    if (!rowlen) return 0;
+    if (ctx->srcp>ctx->srcc-rowlen) return pixmap_err(ctx,"Unexpected EOF in rle16 pixels.");
+    if (pict_copybits_rle16_row(ctx,dsty,ctx->src+ctx->srcp,rowlen)<0) return pixmap_err(ctx,"Failed to decode packed pixels.");
+    ctx->srcp+=rowlen;
+    dsty++;
+    if (dsty>=ctx->pixmap->h) return 0;
+  }
 }
 
 /* Decode pixels into the pixmap, rle32.
@@ -578,7 +667,7 @@ static int pixmap_decode_pixmap(struct pixmap_decoder *ctx,int packed,int ctab,i
   if ((err=pixmap_u32(&planeBytes,ctx))<0) return err;
   if ((err=pixmap_u32(&pmTable,ctx))<0) return err;
   if ((err=pixmap_u32(&pmReserved,ctx))<0) return err;
-  ctx->rowBytes=rowBytes;
+  ctx->rowBytes=rowBytes&0x3fff;
   ctx->pixelSize=pixelSize;
   /**
   fprintf(stderr,"Read PixMap header...\n");
