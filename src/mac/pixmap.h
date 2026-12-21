@@ -8,6 +8,13 @@
 
 #include <stdint.h>
 
+/* My best guess at the standard system color tables.
+ * Reduced to 24-bit RGB, same arrangement as a PNG PLTE.
+ * Copied from https://lospec.com/palette-list/macintosh-8-bit-system-palette
+ */
+extern const uint8_t mac_ctab_4[16*3];
+extern const uint8_t mac_ctab_8[256*3];
+
 /* The live pixmap object.
  **********************************************************************/
 

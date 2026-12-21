@@ -33,11 +33,12 @@ cvtall:$(EXE); \
 # This iteration requires mid/data first, so "make cvtall" once in advance.
 #test:$(EXE);rm -f out/data/bandit-exe-icl4-128* && $(EXE) convert -oout/data/bandit-exe-icl4-128 mid/data/bandit-exe/icl4/128 && xdg-open out/data/bandit-exe-icl4-128.png
 #test:$(EXE);$(EXE) describe test-data/bandit-exe.rsrc
+
 test:$(EXE); \
-  rm -f out/data/zen-sprites-pict-1000* && \
+  rm -f out/data/zen-exe-* && \
   mkdir -p out/data && \
-  rm -rf mid/data/zen-sprites && \
+  rm -rf mid/data/zen-exe && \
   mkdir -p mid/data && \
-  $(EXE) convert -omid/data/zen-sprites test-data/zen-sprites.rsrc && \
-  $(EXE) convert -oout/data/zen-sprites-pict-1000.png mid/data/zen-sprites/PICT/1000 --dstfmt=modern && \
-  xdg-open out/data/zen-sprites-pict-1000.png
+  $(EXE) convert -omid/data/zen-exe test-data/zen-exe.rsrc && \
+  $(EXE) convert -oout/data/zen-exe-icl8-128.png mid/data/zen-exe/icl8/128 --dstfmt=modern && \
+  xdg-open out/data/zen-exe-icl8-128.png

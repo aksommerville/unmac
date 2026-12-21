@@ -103,11 +103,269 @@ static int pixmap_err(struct pixmap_decoder *ctx,const char *fmt,...) {
   return -2;
 }
 
+/* Expand one row of straight pixel data to RGBA.
+ */
+ 
+static void pixmap_expand_row(uint8_t *dst,const uint8_t *src,int w,int pixelsize) {
+  switch (pixelsize) {
+    case 1: {
+        uint8_t mask=0x80;
+        int xi=w; for (;xi-->0;dst+=4) {
+          if ((*src)&mask) dst[0]=dst[1]=dst[2]=0x00; // Beware, 1 means black and 0 white.
+          else dst[0]=dst[1]=dst[2]=0xff;
+          dst[3]=0xff;
+          if (mask==0x01) {
+            mask=0x80;
+            src++;
+          } else {
+            mask>>=1;
+          }
+        }
+      } break;
+    case 2: { // Treating 2-bit as gray because I don't know if there even is a standard 2-bit palette.
+        int shift=6;
+        int xi=w; for (;xi-->0;dst+=4) {
+          int v=((*src)>>shift)&3;
+          v|=v<<2; v|=v<<4;
+          dst[0]=dst[1]=dst[2]=v;
+          dst[3]=0xff;
+          if (shift==0) {
+            shift=3;
+            src++;
+          } else {
+            shift-=2;
+          }
+        }
+      } break;
+    case 4: {
+        int shift=4;
+        int xi=w; for (;xi-->0;dst+=4) {
+          int p=((*src)>>shift)&15;
+          p*=3;
+          dst[0]=mac_ctab_4[p++];
+          dst[1]=mac_ctab_4[p++];
+          dst[2]=mac_ctab_4[p++];
+          dst[3]=0xff;
+          if (!shift) {
+            shift=4;
+            src++;
+          } else {
+            shift=0;
+          }
+        }
+      } break;
+    case 8: {
+        int xi=w; for (;xi-->0;dst+=4,src++) {
+          int p=*src;
+          p*=3;
+          dst[0]=mac_ctab_8[p++];
+          dst[1]=mac_ctab_8[p++];
+          dst[2]=mac_ctab_8[p++];
+          dst[3]=0xff;
+        }
+      } break;
+    case 16: {
+        int xi=w; for (;xi-->0;dst+=4,src+=2) {
+          int rgb16=(src[0]<<8)|src[1];
+          // 16-bit PICT pixels are xrgb1555 (after reading in the native, big-endian, byte order).
+          int r=(rgb16&0x7c00)>>7; r|=r>>5;
+          int g=(rgb16&0x03e0)>>2; g|=g>>5;
+          int b=(rgb16&0x001f)<<3; b|=b>>5;
+          dst[0]=r;
+          dst[1]=g;
+          dst[2]=b;
+          dst[3]=0xff;
+        }
+      } break;
+    case 32: {
+        int xi=w; for (;xi-->0;dst+=4,src+=4) {
+          dst[0]=src[0]; // TODO confirm rgb order
+          dst[1]=src[1];
+          dst[2]=src[2];
+          dst[3]=0xff; // Extra byte in pixmap is garbage, not alpha.
+        }
+      } break;
+  }
+}
+
+static void pixmap_expand_row_mask(uint8_t *dst,const uint8_t *src,const uint8_t *mask,int w,int pixelsize) {
+  switch (pixelsize) {
+    case 1: {
+        uint8_t bit=0x80;
+        int xi=w; for (;xi-->0;dst+=4) {
+          dst[3]=0xff;
+          if (!((*mask)&bit)) dst[0]=dst[1]=dst[2]=dst[3]=0x00;
+          else if ((*src)&bit) dst[0]=dst[1]=dst[2]=0x00; // Beware, 1 means black and 0 white.
+          else dst[0]=dst[1]=dst[2]=0xff;
+          if (bit==0x01) {
+            bit=0x80;
+            src++;
+            mask++;
+          } else {
+            bit>>=1;
+          }
+        }
+      } break;
+    case 2: { // Treating 2-bit as gray because I don't know if there even is a standard 2-bit palette.
+        uint8_t bit=0x80;
+        int shift=6;
+        int xi=w; for (;xi-->0;dst+=4) {
+          if ((*mask)&bit) {
+            int v=((*src)>>shift)&3;
+            v|=v<<2; v|=v<<4;
+            dst[0]=dst[1]=dst[2]=v;
+            dst[3]=0xff;
+          } else {
+            dst[0]=dst[1]=dst[2]=dst[3]=0x00;
+          }
+          if (shift==0) {
+            shift=3;
+            src++;
+          } else {
+            shift-=2;
+          }
+          if (bit==0x01) {
+            bit=0x80;
+            src++;
+            mask++;
+          } else {
+            bit>>=1;
+          }
+        }
+      } break;
+    case 4: {
+        uint8_t bit=0x80;
+        int shift=4;
+        int xi=w; for (;xi-->0;dst+=4) {
+          if ((*mask)&bit) {
+            int p=((*src)>>shift)&15;
+            p*=3;
+            dst[0]=mac_ctab_4[p++];
+            dst[1]=mac_ctab_4[p++];
+            dst[2]=mac_ctab_4[p++];
+            dst[3]=0xff;
+          } else {
+            dst[0]=dst[1]=dst[2]=dst[3]=0x00;
+          }
+          if (!shift) {
+            shift=4;
+            src++;
+          } else {
+            shift=0;
+          }
+          if (bit==0x01) {
+            bit=0x80;
+            mask++;
+          } else {
+            bit>>=1;
+          }
+        }
+      } break;
+    case 8: {
+        uint8_t bit=0x80;
+        int xi=w; for (;xi-->0;dst+=4,src++) {
+          if ((*mask)&bit) {
+            int p=*src;
+            p*=3;
+            dst[0]=mac_ctab_8[p++];
+            dst[1]=mac_ctab_8[p++];
+            dst[2]=mac_ctab_8[p++];
+            dst[3]=0xff;
+          } else {
+            dst[0]=dst[1]=dst[2]=dst[3]=0x00;
+          }
+          if (bit==0x01) {
+            bit=0x80;
+            mask++;
+          } else {
+            bit>>=1;
+          }
+        }
+      } break;
+    case 16: {
+        uint8_t bit=0x80;
+        int xi=w; for (;xi-->0;dst+=4,src+=2) {
+          if ((*mask)&bit) {
+            int rgb16=(src[0]<<8)|src[1];
+            // 16-bit PICT pixels are xrgb1555 (after reading in the native, big-endian, byte order).
+            int r=(rgb16&0x7c00)>>7; r|=r>>5;
+            int g=(rgb16&0x03e0)>>2; g|=g>>5;
+            int b=(rgb16&0x001f)<<3; b|=b>>5;
+            dst[0]=r;
+            dst[1]=g;
+            dst[2]=b;
+            dst[3]=0xff;
+          } else {
+            dst[0]=dst[1]=dst[2]=dst[3]=0x00;
+          }
+          if (bit==0x01) {
+            bit=0x80;
+            mask++;
+          } else {
+            bit>>=1;
+          }
+        }
+      } break;
+    case 32: {
+        uint8_t bit=0x80;
+        int xi=w; for (;xi-->0;dst+=4,src+=4) {
+          if ((*mask)&bit) {
+            dst[0]=src[0]; // TODO confirm rgb order
+            dst[1]=src[1];
+            dst[2]=src[2];
+            dst[3]=0xff; // Extra byte in pixmap is garbage, not alpha.
+          } else {
+            dst[0]=dst[1]=dst[2]=dst[3]=0x00;
+          }
+          if (bit==0x01) {
+            bit=0x80;
+            mask++;
+          } else {
+            bit>>=1;
+          }
+        }
+      } break;
+  }
+}
+
 /* Decode straight pixels, eg icons.
  */
  
 static int pixmap_decode_straight(struct pixmap_decoder *ctx,int w,int h,int pixelsize,int mask) {
-  return pixmap_err(ctx,"TODO %s (%d,%d,%d,%d)",__func__,w,h,pixelsize,mask);
+  
+  /* Take some measurements and validate.
+   * I assume strides have to be even, but might be misremembering that.
+   * Shouldn't ever come up; this is only used for 8, 16, and 32 pixel icons.
+   */
+  if ((w<1)||(w>0x7fff)||(h<1)||(h>0x7fff)) return -1;
+  switch (pixelsize) { case 1: case 2: case 4: case 8: case 16: case 32: break; default: return -1; }
+  int bstride=(((w*pixelsize)+15)&~15)>>3;
+  int bsize=bstride*h;
+  int mstride=0,msize=0;
+  if (mask) {
+    mstride=((w+15)&~15)>>3;
+    msize=mstride*h;
+  }
+  if (bsize+msize>ctx->srcc) return pixmap_err(ctx,
+    "Expected %d bytes, found %d (bits=%d*%d, mask=%d*%d, w=%d, pixelsize=%d)\n",
+    bsize+msize,ctx->srcc,bstride,h,bstride,h,w,pixelsize
+  );
+  
+  /* Allocate the RGBA pixmap to hold it.
+   * Then process it rowwise.
+   * We're going to write it out bytewise, hence the cast to uint8_t.
+   */
+  if (!(ctx->pixmap=pixmap_new(w,h))) return -1;
+  const uint8_t *bsrcrow=ctx->src;
+  const uint8_t *msrcrow=bsrcrow+bsize;
+  uint8_t *dstrow=(uint8_t*)ctx->pixmap->v;
+  int dststride=ctx->pixmap->w<<2;
+  int yi=h; for (;yi-->0;dstrow+=dststride,bsrcrow+=bstride,msrcrow+=mstride) {
+    if (mask) pixmap_expand_row_mask(dstrow,bsrcrow,msrcrow,w,pixelsize);
+    else pixmap_expand_row(dstrow,bsrcrow,w,pixelsize);
+  }
+  
+  return 0;
 }
 
 /* Decode a cicn resource. Pixmap plus mask.
