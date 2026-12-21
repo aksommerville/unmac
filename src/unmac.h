@@ -123,4 +123,26 @@ int unmac_png_from_icon(struct sr_encoder *dst,const void *src,int srcc,const ch
  */
 int unmac_decode_tmpl(struct sr_encoder *dst,const void *src,int srcc,const char *refname);
 
+/* Modernize files.
+ * For known data formats, convert to an equivalent modern format.
+ * Mostly we're interested in graphics: PICT and icons convert to PNG.
+ * I also plan to convert 'snd ' resources to WAV.
+ * The in-memory version does not have a fallback; it fails if we don't have a conversion for (srcfmt).
+ * It also optionally returns a new suffix in (*sfxpp), including the dot, to append to the output path.
+ * unmac_modernize returns zero if noop, ie no known conversion, or >0 if converted.
+ */
+int unmac_modernize_dir(const char *dstpath,const char *srcpath);
+int unmac_modernize_file(const char *dstpath,const char *srcpath);
+int unmac_modernize(struct sr_encoder *dst,const void *src,int srcc,int srcfmt,const char *srcpath,void *sfxpp);
+
+/* Unpack a resource fork into a big directory tree.
+ * With (modernize), convert to modern formats where we can.
+ */
+int unmac_convert_directory_resources(const char *dstpath,const void *src,int srcc,const char *refname,int modernize);
+
+/* Make a directory and the three unpacked children.
+ */
+int unmac_convert_directory_binhex(const char *dstpath,const void *src,int srcc,const char *refname);
+int unmac_convert_directory_macbinary(const char *dstpath,const void *src,int srcc,const char *refname);
+
 #endif

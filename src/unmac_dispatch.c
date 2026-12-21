@@ -69,7 +69,7 @@ int unmac_format_from_hint(const char *hint) {
   if (!hint||!hint[0]) return FORMAT_EMPTY;
   char norm[16];
   int c=0;
-  while (hint[0]) c++;
+  while (hint[c]) c++;
   if (c>sizeof(norm)) return FORMAT_EMPTY;
   int i=c;
   while (i-->0) {
