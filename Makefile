@@ -30,17 +30,6 @@ cvtall:$(EXE); \
   echo "All 6 Zen and Bandit files converted. See out/data"
 
 # "make test" is transient; whatever I'm working on at the moment.
-# This iteration requires mid/data first, so "make cvtall" once in advance.
-#test:$(EXE);rm -f out/data/bandit-exe-icl4-128* && $(EXE) convert -oout/data/bandit-exe-icl4-128 mid/data/bandit-exe/icl4/128 && xdg-open out/data/bandit-exe-icl4-128.png
-#test:$(EXE);$(EXE) describe test-data/bandit-exe.rsrc
-
-# zen-exe:PICT:131 ("Clovis Sommerville presents") has a nonzero offset. ...fixed
-# zen-sprites:PICT:2058 (cat) got a ridiculous stride. ...fixed
-# mid/data/bandit-graphics/PICT/1273-old_hippo_mask:  pixmap_copybits_rle16 ...fixed
-# zen-exe:cicn:128: 1-bit color plane
-# zen-exe:cicn:129: non-full mask
-# mid/data/bandit-exe/cicn/137: Unexpected EOF. <-- plus about 10 more like it.
-# zen-exe:cicn:130: Decodes fine, but all transparent. ...actually correct. For (130,131,132,133). These must have a modified mask at runtime or something.
 test:$(EXE); \
   rm -f out/data/testimg* && \
   mkdir -p out/data && \
