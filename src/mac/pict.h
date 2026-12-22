@@ -24,40 +24,6 @@ int pict_decode(
   const char *refname
 );
 
-#if 0 /*XXX old do-everything api */
-struct pict_pixmap {
-  void *v; // Safe to yoink before deletion, but don't do anything else with the pixmap after yoinking.
-  int w,h,stride;
-  int pixelsize;
-  uint8_t *ctab;
-  int ctabc; // In colors. Size in bytes is (ctabc*3). Rounds up to suit (pixelsize), but may always be zero.
-};
-
-void pict_pixmap_del(struct pict_pixmap *pixmap);
-
-/* Decode PICT file or resource into a new pixmap.
- * If (refname), we promise to log failures to stderr.
- * Input must contain exactly one CopyBits command (0x90,0x91,0x98,0x99,0x9a,0x9b); we'll fail if not.
- */
-struct pict_pixmap *pict_decode(const void *src,int srcc,const char *refname);
-
-/* cicn and PICT are not the same thing, but cicn is identical to the interesting part of PICT.
- * We can handle both.
- */
-struct pict_pixmap *cicn_decode(const void *src,int srcc,const char *refname);
-
-/* Pixels are initially zero, stride is the minimum, and (ctab) unset.
- * We permit odd strides; QuickDraw did not.
- * (pixelsize) must be 1, 4, 8, 16, or 32. There were no 2 or 24 bit pixmaps in QuickDraw.
- */
-struct pict_pixmap *pict_pixmap_new(int w,int h,int pixelsize);
-
-/* Allocates an all-zeroes (ctab) if necessary, appropriate to (pixelsize).
- * If we already have one, we leave it untouched.
- */
-int pict_pixmap_require_ctab(struct pict_pixmap *pixmap);
-#endif
-
 /* Opcodes.
  ***********************************************************************/
 

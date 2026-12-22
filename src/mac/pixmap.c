@@ -1,3 +1,4 @@
+#include "unmac.h"
 #include "pixmap.h"
 #include <stdlib.h>
 #include <string.h>
@@ -115,14 +116,14 @@ static int pixmap_err(struct pixmap_decoder *ctx,const char *fmt,...) {
  
 static int pixmap_skip(struct pixmap_decoder *ctx,int c) {
   if (c<1) return 0;
-  if (ctx->srcp>=ctx->srcc-c) return pixmap_err(ctx,"Unexpected EOF.");
+  if (ctx->srcp>ctx->srcc-c) return pixmap_err(ctx,"Unexpected EOF.");
   ctx->srcp+=c;
   return 0;
 }
 
 static int pixmap_require(struct pixmap_decoder *ctx,int c) {
   if (c<1) return 0;
-  if (ctx->srcp>=ctx->srcc-c) return pixmap_err(ctx,"Unexpected EOF.");
+  if (ctx->srcp>ctx->srcc-c) return pixmap_err(ctx,"Unexpected EOF.");
   return 0;
 }
 
@@ -146,28 +147,51 @@ static inline int pixmap_u32(int *dst,struct pixmap_decoder *ctx) {
 static void pixmap_expand_row(uint8_t *dst,const uint8_t *src,int w,int pixelsize,struct pixmap_decoder *ctx) {
   switch (pixelsize) {
     case 1: {
-        uint8_t mask=0x80;
+        const uint8_t *ctab="\xff\xff\xff\x00\x00\x00";
+        int ctabc=2;
+        if (ctx&&ctx->ctabc) {
+          ctab=ctx->ctab;
+          ctabc=ctx->ctabc;
+        }
+        uint8_t bit=0x80;
         int xi=w; for (;xi-->0;dst+=4) {
-          if ((*src)&mask) dst[0]=dst[1]=dst[2]=0x00; // Beware, 1 means black and 0 white.
-          else dst[0]=dst[1]=dst[2]=0xff;
+          int v=((*src)&bit)?1:0;
+          if (v<ctabc) {
+            v*=3;
+            dst[0]=ctab[v++];
+            dst[1]=ctab[v++];
+            dst[2]=ctab[v++];
+            dst[3]=0xff;
+          }
           dst[3]=0xff;
-          if (mask==0x01) {
-            mask=0x80;
+          if (bit==0x01) {
+            bit=0x80;
             src++;
           } else {
-            mask>>=1;
+            bit>>=1;
           }
         }
       } break;
-    case 2: { // Treating 2-bit as gray because I don't know if there even is a standard 2-bit palette.
+    case 2: {
+        const uint8_t *ctab="\x00\x00\x00\x55\x55\x55\xaa\xaa\xaa\xff\xff\xff";
+        int ctabc=4;
+        if (ctx&&ctx->ctabc) {
+          const uint8_t *b=ctx->ctab;
+          ctab=ctx->ctab;
+          ctabc=ctx->ctabc;
+        }
         int shift=6;
         int xi=w; for (;xi-->0;dst+=4) {
           int v=((*src)>>shift)&3;
-          v|=v<<2; v|=v<<4;
-          dst[0]=dst[1]=dst[2]=v;
-          dst[3]=0xff;
+          if (v<ctabc) {
+            v*=3;
+            dst[0]=ctab[v++];
+            dst[1]=ctab[v++];
+            dst[2]=ctab[v++];
+            dst[3]=0xff;
+          }
           if (shift==0) {
-            shift=3;
+            shift=6;
             src++;
           } else {
             shift-=2;
@@ -241,15 +265,30 @@ static void pixmap_expand_row(uint8_t *dst,const uint8_t *src,int w,int pixelsiz
   }
 }
 
-static void pixmap_expand_row_mask(uint8_t *dst,const uint8_t *src,const uint8_t *mask,int w,int pixelsize) {
+static void pixmap_expand_row_mask(uint8_t *dst,const uint8_t *src,const uint8_t *mask,int w,int pixelsize,struct pixmap_decoder *ctx) {
   switch (pixelsize) {
     case 1: {
+        const uint8_t *ctab="\xff\xff\xff\x00\x00\x00";
+        int ctabc=2;
+        if (ctx&&ctx->ctabc) {
+          ctab=ctx->ctab;
+          ctabc=ctx->ctabc;
+        }
         uint8_t bit=0x80;
         int xi=w; for (;xi-->0;dst+=4) {
           dst[3]=0xff;
-          if (!((*mask)&bit)) dst[0]=dst[1]=dst[2]=dst[3]=0x00;
-          else if ((*src)&bit) dst[0]=dst[1]=dst[2]=0x00; // Beware, 1 means black and 0 white.
-          else dst[0]=dst[1]=dst[2]=0xff;
+          if (!((*mask)&bit)) {
+            dst[0]=dst[1]=dst[2]=dst[3]=0x00;
+          } else {
+            int v=((*src)&bit)?1:0;
+            if (v<ctabc) {
+              v*=3;
+              dst[0]=ctab[v++];
+              dst[1]=ctab[v++];
+              dst[2]=ctab[v++];
+              dst[3]=0xff;
+            }
+          }
           if (bit==0x01) {
             bit=0x80;
             src++;
@@ -259,20 +298,30 @@ static void pixmap_expand_row_mask(uint8_t *dst,const uint8_t *src,const uint8_t
           }
         }
       } break;
-    case 2: { // Treating 2-bit as gray because I don't know if there even is a standard 2-bit palette.
+    case 2: {
+        const uint8_t *ctab="\x00\x00\x00\x55\x55\x55\xaa\xaa\xaa\xff\xff\xff";
+        int ctabc=4;
+        if (ctx&&ctx->ctabc) {
+          ctab=ctx->ctab;
+          ctabc=ctx->ctabc;
+        }
         uint8_t bit=0x80;
         int shift=6;
         int xi=w; for (;xi-->0;dst+=4) {
           if ((*mask)&bit) {
             int v=((*src)>>shift)&3;
-            v|=v<<2; v|=v<<4;
-            dst[0]=dst[1]=dst[2]=v;
-            dst[3]=0xff;
+            if (v<ctabc) {
+              v*=3;
+              dst[0]=ctab[v++];
+              dst[1]=ctab[v++];
+              dst[2]=ctab[v++];
+              dst[3]=0xff;
+            }
           } else {
             dst[0]=dst[1]=dst[2]=dst[3]=0x00;
           }
           if (shift==0) {
-            shift=3;
+            shift=6;
             src++;
           } else {
             shift-=2;
@@ -287,16 +336,24 @@ static void pixmap_expand_row_mask(uint8_t *dst,const uint8_t *src,const uint8_t
         }
       } break;
     case 4: {
+        const uint8_t *ctab=mac_ctab_4;
+        int ctabc=16;
+        if (ctx&&ctx->ctabc) {
+          ctab=ctx->ctab;
+          ctabc=ctx->ctabc;
+        }
         uint8_t bit=0x80;
         int shift=4;
         int xi=w; for (;xi-->0;dst+=4) {
           if ((*mask)&bit) {
             int p=((*src)>>shift)&15;
-            p*=3;
-            dst[0]=mac_ctab_4[p++];
-            dst[1]=mac_ctab_4[p++];
-            dst[2]=mac_ctab_4[p++];
-            dst[3]=0xff;
+            if (p<ctabc) {
+              p*=3;
+              dst[0]=ctab[p++];
+              dst[1]=ctab[p++];
+              dst[2]=ctab[p++];
+              dst[3]=0xff;
+            }
           } else {
             dst[0]=dst[1]=dst[2]=dst[3]=0x00;
           }
@@ -315,15 +372,23 @@ static void pixmap_expand_row_mask(uint8_t *dst,const uint8_t *src,const uint8_t
         }
       } break;
     case 8: {
+        const uint8_t *ctab=mac_ctab_8;
+        int ctabc=256;
+        if (ctx&&ctx->ctabc) {
+          ctab=ctx->ctab;
+          ctabc=ctx->ctabc;
+        }
         uint8_t bit=0x80;
         int xi=w; for (;xi-->0;dst+=4,src++) {
           if ((*mask)&bit) {
             int p=*src;
-            p*=3;
-            dst[0]=mac_ctab_8[p++];
-            dst[1]=mac_ctab_8[p++];
-            dst[2]=mac_ctab_8[p++];
-            dst[3]=0xff;
+            if (p<ctabc) {
+              p*=3;
+              dst[0]=ctab[p++];
+              dst[1]=ctab[p++];
+              dst[2]=ctab[p++];
+              dst[3]=0xff;
+            }
           } else {
             dst[0]=dst[1]=dst[2]=dst[3]=0x00;
           }
@@ -414,23 +479,11 @@ static int pixmap_decode_straight(struct pixmap_decoder *ctx,int w,int h,int pix
   uint8_t *dstrow=(uint8_t*)ctx->pixmap->v;
   int dststride=ctx->pixmap->w<<2;
   int yi=h; for (;yi-->0;dstrow+=dststride,bsrcrow+=bstride,msrcrow+=mstride) {
-    if (mask) pixmap_expand_row_mask(dstrow,bsrcrow,msrcrow,w,pixelsize);
+    if (mask) pixmap_expand_row_mask(dstrow,bsrcrow,msrcrow,w,pixelsize,ctx);
     else pixmap_expand_row(dstrow,bsrcrow,w,pixelsize,ctx);
   }
   
   return 0;
-}
-
-/* Write one row of the image from a raw row of input.XXX
- */
- 
-static void pixmap_set_full_row(struct pixmap_decoder *ctx,int dsty,const uint8_t *src) {
-  if ((dsty<0)||(dsty>=ctx->pixmap->h)) return;
-  uint8_t *dst=((uint8_t*)(ctx->pixmap->v))+dsty*ctx->pixmap->w*4;
-  switch (ctx->pixelSize) {
-    case 1: {
-      } break;
-  }
 }
 
 /* Decode unpacked pixels into the pixmap.
@@ -438,7 +491,15 @@ static void pixmap_set_full_row(struct pixmap_decoder *ctx,int dsty,const uint8_
  */
  
 static int pixmap_copybits_unpacked(struct pixmap_decoder *ctx) {
-  return pixmap_err(ctx,"TODO %s",__func__);//TODO
+  uint8_t *dstrow=(uint8_t*)ctx->pixmap->v;
+  int dststride=ctx->pixmap->w<<2;
+  int yi=ctx->pixmap->h;
+  int err=pixmap_require(ctx,ctx->rowBytes*ctx->pixmap->h);
+  if (err<0) return err;
+  for (;yi-->0;dstrow+=dststride,ctx->srcp+=ctx->rowBytes) {
+    pixmap_expand_row(dstrow,ctx->src+ctx->srcp,ctx->pixmap->w,ctx->pixelSize,ctx);
+  }
+  return 0;
 }
 
 /* Decode packed pixels into the pixmap.
@@ -513,7 +574,7 @@ static int pixmap_copybits_packed(struct pixmap_decoder *ctx) {
  */
  
 static int pixmap_copybits_unpad(struct pixmap_decoder *ctx) {
-  return pixmap_err(ctx,"TODO %s",__func__);//TODO
+  return pixmap_err(ctx,"TODO %s [%s:%d]",__func__,__FILE__,__LINE__);//TODO
 }
 
 /* Decode pixels into the pixmap, rle16.
@@ -618,7 +679,33 @@ static int pixmap_copybits_rle16(struct pixmap_decoder *ctx) {
  */
  
 static int pixmap_copybits_rle32(struct pixmap_decoder *ctx) {
-  return pixmap_err(ctx,"TODO %s",__func__);//TODO
+  return pixmap_err(ctx,"TODO %s [%s:%d]",__func__,__FILE__,__LINE__);//TODO
+}
+
+/* Apply mask to a pixmap's alpha channel, for cicn.
+ */
+
+static void pixmap_rewrite_alpha_from_mask(struct pixmap *pixmap,const uint8_t *mask,int mstride) {
+  int minstride=(pixmap->w+7)>>3;
+  if (mstride<minstride) return; // nope, you shouldn't have called us.
+  uint8_t *dstrow=(uint8_t*)pixmap->v;
+  int dststride=pixmap->w<<2;
+  int yi=pixmap->h;
+  for (;yi-->0;dstrow+=dststride,mask+=mstride) {
+    uint8_t *dstp=dstrow;
+    const uint8_t *mp=mask;
+    uint8_t maskbit=0x80;
+    int xi=pixmap->w;
+    for (;xi-->0;dstp+=4) {
+      if (!(*(mp)&maskbit)) dstp[3]=0;
+      if (maskbit==0x01) {
+        maskbit=0x80;
+        mp++;
+      } else {
+        maskbit>>=1;
+      }
+    }
+  }
 }
 
 /* If our (sfmt) is one with a dummy leading baseAddr, skip it.
@@ -627,9 +714,23 @@ static int pixmap_copybits_rle32(struct pixmap_decoder *ctx) {
  
 static int pixmap_skip_baseAddr(struct pixmap_decoder *ctx) {
   switch (ctx->sfmt) {
+    case PIXMAP_SFMT_cicn:
     case PIXMAP_SFMT_DirectBitsRect:
     case PIXMAP_SFMT_DirectBitsRgn:
       return pixmap_skip(ctx,4);
+  }
+  return 0;
+}
+
+static int pixmap_sfmt_contains_copy_geometry(int sfmt) {
+  switch (sfmt) {
+    case PIXMAP_SFMT_BitsRect:
+    case PIXMAP_SFMT_BitsRgn:
+    case PIXMAP_SFMT_PackBitsRect:
+    case PIXMAP_SFMT_PackBitsRgn:
+    case PIXMAP_SFMT_DirectBitsRect:
+    case PIXMAP_SFMT_DirectBitsRgn:
+      return 1;
   }
   return 0;
 }
@@ -669,6 +770,7 @@ static int pixmap_decode_pixmap(struct pixmap_decoder *ctx,int packed,int ctab,i
   if ((err=pixmap_u32(&pmReserved,ctx))<0) return err;
   ctx->rowBytes=rowBytes&0x3fff;
   ctx->pixelSize=pixelSize;
+  //unmac_dump_hex(ctx->src,ctx->srcc,"cicn serial");
   /**
   fprintf(stderr,"Read PixMap header...\n");
   fprintf(stderr,"    rowBytes: %d | 0x%04x\n",rowBytes&0x3fff,rowBytes&0xc000);
@@ -701,7 +803,44 @@ static int pixmap_decode_pixmap(struct pixmap_decoder *ctx,int packed,int ctab,i
   ctx->pixmap->x0=boundsl;
   ctx->pixmap->y0=boundst;
   
+  /* For cicn, we next get (baseAddr,rowBytes,bounds) for the Mask and BW planes, followed by 4 mystery bytes.
+   * Capture the mask so we can apply it after reading pixels.
+   * Discard the BW plane.
+   * I'm assuming that the Mask header is first, because the Mask pixels definitely are first.
+   * Haven't yet seen a cicn where the Mask and BW headers are different.
+   */
+  int cicn_mask_rowBytes=0;
+  const uint8_t *cicn_mask_bits=0;
+  if (ctx->sfmt==PIXMAP_SFMT_cicn) {
+    int mt,ml,mr,mb,bt,bl,br,bb,browBytes;
+    if ((err=pixmap_skip(ctx,4))<0) return err; // Mask baseAddr
+    if ((err=pixmap_u16(&cicn_mask_rowBytes,ctx))<0) return err;
+    if ((err=pixmap_u16(&mt,ctx))<0) return -1;
+    if ((err=pixmap_u16(&ml,ctx))<0) return -1;
+    if ((err=pixmap_u16(&mb,ctx))<0) return -1;
+    if ((err=pixmap_u16(&mr,ctx))<0) return -1;
+    if ((err=pixmap_skip(ctx,4))<0) return err; // BW baseAddr
+    if ((err=pixmap_u16(&browBytes,ctx))<0) return err;
+    if ((err=pixmap_u16(&bt,ctx))<0) return -1;
+    if ((err=pixmap_u16(&bl,ctx))<0) return -1;
+    if ((err=pixmap_u16(&bb,ctx))<0) return -1;
+    if ((err=pixmap_u16(&br,ctx))<0) return -1;
+    if ((err=pixmap_skip(ctx,4))<0) return err; // Mystery bytes!
+    int mh=mb-mt;
+    int bh=bb-bt;
+    int reqc=cicn_mask_rowBytes*mh+browBytes*bh; // Total size of both mask and bw.
+    if ((err=pixmap_require(ctx,reqc))<0) return err;
+    if ((mh==ctx->pixmap->h)&&(mr-ml==ctx->pixmap->w)) { // Keep mask only if it's exactly the same size as color bits.
+      cicn_mask_bits=ctx->src+ctx->srcp;
+    }
+    ctx->srcp+=reqc;
+  }
+  
   /* If there's a color table, reduce it to 24-bit RGB and stash in the decoder.
+   * Color table entries are 8 bytes each: u16 v, u16 r, etc
+   * (v) is apparently unused in PICT, I always get zero. Use the index.
+   * But (v) is used in cicn, and I've seen them discontiguous.
+   * So we have an ugly "if cicn" in this loop.
    */
   if (ctab) {
     int ctSize;
@@ -714,12 +853,20 @@ static int pixmap_decode_pixmap(struct pixmap_decoder *ctx,int packed,int ctab,i
       ctx->ctabc=1<<pixelSize;
       uint8_t *dst=ctx->ctab;
       const uint8_t *ct=ctx->src+ctx->srcp;
-      int cpc=ctSize;
-      if (cpc>ctx->ctabc) cpc=ctx->ctabc;
-      for (;cpc-->0;ct+=8,dst+=3) {
-        dst[0]=ct[2];
-        dst[1]=ct[4];
-        dst[2]=ct[6];
+      int i=ctSize;
+      int dstindex=0;
+      for (;i-->0;ct+=8,dstindex++) {
+        int v;
+        if (ctx->sfmt==PIXMAP_SFMT_cicn) {
+          v=(ct[0]<<8)|ct[1];
+        } else {
+          v=dstindex;
+        }
+        if (v>=ctx->ctabc) continue;
+        v*=3;
+        dst[v+0]=ct[2];
+        dst[v+1]=ct[4];
+        dst[v+2]=ct[6];
       }
     }
     ctx->srcp+=ctSize*8;
@@ -728,7 +875,7 @@ static int pixmap_decode_pixmap(struct pixmap_decoder *ctx,int packed,int ctab,i
   /* (srcRect,dstRect,mode).
    * These aren't our problem, but we do need to capture them for when PICT calls us.
    */
-  if (1) { //TODO Probably some callers don't expect these here.
+  if (pixmap_sfmt_contains_copy_geometry(ctx->sfmt)) {
     int dstt,dstl,dstb,dstr;
     int srct,srcl,srcb,srcr;
     if ((err=pixmap_u16(&srct,ctx))<0) return err;
@@ -778,6 +925,12 @@ static int pixmap_decode_pixmap(struct pixmap_decoder *ctx,int packed,int ctab,i
   }
   if (err<0) return pixmap_err(ctx,"Error unpacking pixels.");
   
+  /* If we stashed a cicn mask, apply it now.
+   */
+  if (cicn_mask_bits) {
+    pixmap_rewrite_alpha_from_mask(ctx->pixmap,cicn_mask_bits,cicn_mask_rowBytes);
+  }
+  
   return 0;
 }
 
@@ -785,7 +938,8 @@ static int pixmap_decode_pixmap(struct pixmap_decoder *ctx,int packed,int ctab,i
  */
  
 static int pixmap_decode_cicn(struct pixmap_decoder *ctx) {
-  return pixmap_err(ctx,"TODO %s",__func__);
+  //unmac_dump_hex(ctx->src,ctx->srcc,"cicn");
+  return pixmap_decode_pixmap(ctx,0,1,0);
 }
 
 static int pixmap_decode_sicn(struct pixmap_decoder *ctx) {

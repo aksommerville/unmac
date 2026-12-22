@@ -37,11 +37,14 @@ cvtall:$(EXE); \
 # zen-exe:PICT:131 ("Clovis Sommerville presents") has a nonzero offset. ...fixed
 # zen-sprites:PICT:2058 (cat) got a ridiculous stride. ...fixed
 # mid/data/bandit-graphics/PICT/1273-old_hippo_mask:  pixmap_copybits_rle16 ...fixed
+# zen-exe:cicn:128: 1-bit color plane
+# zen-exe:cicn:129: non-full mask
+# mid/data/bandit-exe/cicn/137: Unexpected EOF. <-- plus about 10 more like it.
 test:$(EXE); \
   rm -f out/data/testimg* && \
   mkdir -p out/data && \
-  rm -rf mid/data/bandit-graphics && \
+  rm -rf mid/data/bandit-exe && \
   mkdir -p mid/data && \
-  $(EXE) convert -omid/data/bandit-graphics test-data/bandit-graphics.rsrc && \
-  $(EXE) convert -oout/data/testimg.png mid/data/bandit-graphics/PICT/1273-old_hippo_mask --dstfmt=modern && \
+  $(EXE) convert -omid/data/bandit-exe test-data/bandit-exe.rsrc && \
+  $(EXE) convert -oout/data/testimg.png mid/data/bandit-exe/cicn/129 --dstfmt=modern && \
   xdg-open out/data/testimg.png
