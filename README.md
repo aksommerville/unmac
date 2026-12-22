@@ -25,6 +25,7 @@ Using unmac:
  - - Resource forks produce a directory, containing type directories, which contain each resource as one regular file.
  - - Resource IDs emit unsigned (so I'm not leading file names with a dash).
  - - Resource names, every byte that isn't a letter, digit, or underscore is URL-encoded.
+ - `unmac applymasks DIRECTORY`: Rewrite PNG files in place, for PICT resources with adjacent IDs, where the higher ID is a mask for the lower.
 
 Supported formats:
  - BinHex: read/write

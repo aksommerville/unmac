@@ -35,6 +35,7 @@ extern struct unmac {
 int unmac_main_describe();
 int unmac_main_list();
 int unmac_main_convert();
+int unmac_main_applymasks();
 
 /* Returns some suffix of (path), forced to lowercase, starting with a dot or empty.
  * Will not touch (path)'s dirname, nor will it ever be the entire basename.

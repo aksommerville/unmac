@@ -15,6 +15,7 @@ static int unmac_main_help() {
     "  convert        Convert a file from one format to another.\n"
     "  describe       One-line description of INPUT.\n"
     "  list           Detail content of an archive or wrapper.\n"
+    "  applymasks     Rewrite PICT PNGs in place where we determine one is a mask of another.\n"
     "\n"
     "OPTIONS for convert:\n"
     "  --srcfmt=FORMAT    Input format. If not specified, we infer from path or content, or fail.\n"
@@ -188,6 +189,7 @@ int main(int argc,char **argv) {
   else _(describe)
   else _(list)
   else _(convert)
+  else _(applymasks)
   else {
     fprintf(stderr,"%s: Unknown command '%s'. Try '--help'.\n",g.exename,g.command);
     return 1;
