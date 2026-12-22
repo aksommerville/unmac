@@ -31,13 +31,15 @@ As I recall, PICT contains drawing commands kind of like SVG or PDF. We'll only 
 
 ## TODO
 
+- [x] Can't use underscores in the sanitized resource paths -- has to be url-encode. Currently eg "STR " and "STR#" clobber each other.
 - [x] I'm beginning to dislike the automatic "unpack" behavior. Better to explicitly say what kind of conversion I expect...
 - [x] At a high level, sanitize file names before creating files.
 - [x] Helper to pack and unpack resource forks.
 - [x] Converting PICT? Maybe only if they're composed only of CopyBits commands.
 - [x] The other image types should be a snap: ICON, cicn...
 - [ ] Would be really cool to extract assets from HyperCard stacks. That might be too much.
-- [ ] Read-only mode, omit '-o' and have it describe the input (by content, not path). eg "This is a BinHex file, it should be named '.hqx'" or "This is a StuffIt file, and here's its TOC:"
+- [x] Read-only mode, omit '-o' and have it describe the input (by content, not path). eg "This is a BinHex file, it should be named '.hqx'" or "This is a StuffIt file, and here's its TOC:"
+- - Covered by the `describe` command.
 - [ ] Finish PICT conversion. Three packing cases are unimplemented because I don't have test images.
 - [x] PICT: We're not handling mismatched bounds correctly. Visible in a few bandit-exe images, where we get some excess on the right shoulder.
 - [ ] cicn: These are probably the same as PICT CopyBits commands, ie PixMap.
@@ -51,3 +53,4 @@ As I recall, PICT contains drawing commands kind of like SVG or PDF. We'll only 
 - - - We're not going to do transfer modes and everything, but even just the simplest blitting is going to be tricky.
 - - - I guess it makes sense to expand everything to RGBX as we decode.
 - [x] Also there's tons of graphics in the Zen executable, not just the two resource files.
+- [ ] MACE3 and MACE6 snd compression. We have some files using MACE3. Haven't found any detailed description of the algorithm, and I'm not up to blindly guessing it.

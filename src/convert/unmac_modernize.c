@@ -17,9 +17,8 @@ int unmac_modernize(struct sr_encoder *dst,const void *src,int srcc,int srcfmt,c
     
     // Other graphics resources all go thru the "pixmap" unit.
     case FORMAT_ICON: case FORMAT_ics4: case FORMAT_ics8: case FORMAT_icl4: case FORMAT_icl8:
-    case FORMAT_ICN: case FORMAT_ics: 
+    case FORMAT_ICN: case FORMAT_ics: case FORMAT_cicn:
     //case FORMAT_icns:
-    case FORMAT_cicn:
     //case FORMAT_SICN:
     //case FORMAT_CURS: case FORMAT_crsr:
     //case FORMAT_ppat: case FORMAT_PAT: case FORMAT_PAT_: 
@@ -27,13 +26,19 @@ int unmac_modernize(struct sr_encoder *dst,const void *src,int srcc,int srcfmt,c
         SFX(".png")
         if ((err=unmac_png_from_icon(dst,src,srcc,srcpath,srcfmt))<0) return err;
       } return 1;
-      
+    
+    // TMPL is its own thing, my own invention (but not surprising).
     case FORMAT_TMPL: {
         SFX(".retmpl")
         if ((err=unmac_decode_tmpl(dst,src,srcc,srcpath))<0) return err;
       } return 1;
-      
-    case FORMAT_snd: break;//TODO
+    
+    // snd can convert to WAV if it's a single format-one buffer command, as it always is.
+    case FORMAT_snd: {
+        SFX(".wav")
+        if ((err=unmac_wav_from_snd(dst,src,srcc,srcpath))<0) return err;
+      } return 1;
+    
     case FORMAT_FOND: break;//TODO
     case FORMAT_FONT: break;//TODO
     case FORMAT_NFNT: break;//TODO

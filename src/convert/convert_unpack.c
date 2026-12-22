@@ -26,10 +26,11 @@ static int unmac_convert_directory_resources_cb(
   
   /* Compose the output file's path.
    */
-  char sanetype[4];
-  if (unmac_sanitize_file_name(sanetype,4,type,4)!=4) return -1;
+  char sanetype[12];
+  int sanetypec=unmac_sanitize_file_name(sanetype,sizeof(sanetype),type,4);
+  if ((sanetypec<1)||(sanetypec>sizeof(sanetype))) return -1;
   char dstpath[1024];
-  int dstpathc=snprintf(dstpath,sizeof(dstpath),"%s/%.4s/%d",ctx->dstroot,sanetype,rid);
+  int dstpathc=snprintf(dstpath,sizeof(dstpath),"%s/%.*s/%d",ctx->dstroot,sanetypec,sanetype,rid);
   if ((dstpathc<1)||(dstpathc>=sizeof(dstpath))) return -1;
   if (namec) {
     dstpath[dstpathc++]='-';

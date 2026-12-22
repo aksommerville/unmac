@@ -83,10 +83,17 @@ int unmac_sanitize_file_name(char *dst,int dsta,const char *src,int srcc) {
       ((ch>='A')&&(ch<='Z'))||
       ((ch>='0')&&(ch<='9'))||
       (ch=='_')
-    ) ; // Letters, digits, and underscore are fine.
-    else ch='_'; // Everything else, just force it to underscore.
-    if (dstc<dsta) dst[dstc]=ch;
-    dstc++;
+    ) { // Letters, digits, and underscore are fine.
+      if (dstc<dsta) dst[dstc]=ch;
+      dstc++;
+    } else { // Everything else, url-encode.
+      if (dstc<=dsta-3) {
+        dst[dstc+0]='%';
+        dst[dstc+1]="0123456789abcdef"[(ch>>4)&15];
+        dst[dstc+2]="0123456789abcdef"[ch&15];
+      }
+      dstc+=3;
+    }
   }
   if (dstc<dsta) dst[dstc]=0;
   return dstc;

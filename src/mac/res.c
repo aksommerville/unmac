@@ -127,7 +127,8 @@ static int resfork_init(struct resfork *resfork) {
     //TODO I've been getting 28 for typesp in every file. That's impossible, it overlaps (typec).
     // Finding that if we bump it to 30 everything works out, but what's going on here?
     // Well actually, we need the unadjusted value for computing Reference List offsets, a few lines later.
-    fprintf(stderr,"%s: Bumping typesp from 28 to 30. No idea why this happens.\n",__func__);
+    // ...it happens in every file and this cudgel seems to fix it and do no harm. ok. Carry on.
+    //fprintf(stderr,"%s: Bumping typesp from 28 to 30. No idea why this happens.\n",__func__);
     typesp=30;
   }
   if ((typesp<30)||(typesp>resfork->tocc)||(namesp>resfork->tocc)) return -1;

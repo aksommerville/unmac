@@ -123,6 +123,8 @@ int unmac_png_from_icon(struct sr_encoder *dst,const void *src,int srcc,const ch
  */
 int unmac_decode_tmpl(struct sr_encoder *dst,const void *src,int srcc,const char *refname);
 
+int unmac_wav_from_snd(struct sr_encoder *dst,const void *src,int srcc,const char *refname);
+
 /* Modernize files.
  * For known data formats, convert to an equivalent modern format.
  * Mostly we're interested in graphics: PICT and icons convert to PNG.

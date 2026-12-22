@@ -40,11 +40,12 @@ cvtall:$(EXE); \
 # zen-exe:cicn:128: 1-bit color plane
 # zen-exe:cicn:129: non-full mask
 # mid/data/bandit-exe/cicn/137: Unexpected EOF. <-- plus about 10 more like it.
+# zen-exe:cicn:130: Decodes fine, but all transparent. ...actually correct. For (130,131,132,133). These must have a modified mask at runtime or something.
 test:$(EXE); \
   rm -f out/data/testimg* && \
   mkdir -p out/data && \
-  rm -rf mid/data/bandit-exe && \
+  rm -rf mid/data/zen-exe && \
   mkdir -p mid/data && \
-  $(EXE) convert -omid/data/bandit-exe test-data/bandit-exe.rsrc && \
-  $(EXE) convert -oout/data/testimg.png mid/data/bandit-exe/cicn/129 --dstfmt=modern && \
-  xdg-open out/data/testimg.png
+  $(EXE) convert -omid/data/zen-exe test-data/zen-exe.rsrc && \
+  $(EXE) convert -oout/data/testimg.wav mid/data/zen-exe/snd%20/133-bomb --dstfmt=modern && \
+  xdg-open out/data/testimg.wav
